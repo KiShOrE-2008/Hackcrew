@@ -65,6 +65,8 @@ export function initPwa() {
   // In development the service worker would serve stale files while editing, so it only runs in builds
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
   window.addEventListener('load', async () => {
+    // A first visit has no worker yet; the one installed now taking over is not an update and needs no reload
+    const hadController = Boolean(navigator.serviceWorker.controller);
     try {
       const registration = await navigator.serviceWorker.register('/sw.js');
       if (registration.waiting && navigator.serviceWorker.controller) announceUpdate(registration.waiting);
@@ -83,7 +85,7 @@ export function initPwa() {
     }
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading) return;
+      if (reloading || !hadController) return;
       reloading = true;
       window.location.reload();
     });

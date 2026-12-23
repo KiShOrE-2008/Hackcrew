@@ -4,6 +4,7 @@ Keep every hackathon you have registered for in one place. Hackcrew puts all you
 
 ## Features
 
+- **Home page**: new visitors to `/` see what Hackcrew does, with short animated previews of the timeline, the project board, team invitations, reminders and the profile heatmap, and can create an account or open the demo. Signed-in people go straight to their hackathons. Animations play only while a section is on screen and are turned off for people who ask their system for reduced motion.
 - **Schedule timeline**: every hackathon as a bar from kickoff to submission deadline, filled to its task progress, with a marker for today and diamonds for registration, shortlist and final presentation dates. Hackathons that passed their deadline without a submission are outlined in red.
 - **Hackathon list**: sorted so unfinished work and the nearest deadline come first, with search and filters (in progress, overdue, submitted or done, high priority).
 - **Hackathon page**: time used against tasks done, problem statement, tasks, submission checklist, result, key dates, team and reminders. Status can be changed in one click; every other detail is editable.
@@ -16,6 +17,7 @@ Keep every hackathon you have registered for in one place. Hackcrew puts all you
 - **Results and stats**: record the outcome, placement and prize of each hackathon. **Stats** shows hackathons per month, tracks entered, results and win rate.
 - **Reminder emails**: everyone on the team with an account is emailed before the submission deadline (7, 3 and 1 days by default, adjustable per hackathon). They stop once it is submitted. **Email the team** sends a status update with progress, open tasks and missing links, plus an optional note.
 - **Notifications**: worked out from your data: deadlines in the coming week, deadlines missed, upcoming key dates, your tasks and project cards that are due, cards someone assigned to you, milestones coming up, being added to a project, and teammates joining.
+- **Device notifications**: deadlines, invitations, teammates joining, friend requests and cards assigned to you arrive on your phone or computer even when Hackcrew is closed, in browsers and in the Android app. Each kind can be switched off. See [Notifications](#notifications).
 - **Activity heatmap and public profile**: your profile page shows a year-long heatmap of the days you were taking part in hackathons. You can turn on a public profile at `/u/<your-name>` and share the link: anyone can open it without an account and see the heatmap and the hackathons you choose, with your team role, position (team lead or member), result and prize. See [Public profiles](#public-profiles).
 - **Usernames**: every account has a unique username (like `@kishore-k-v`), chosen at sign-up or made from the name. Sign in with it instead of your email; teammates see it on the team list; it is your public profile address. Change it under **Profile → Details**.
 - **Friends**: add friends by username (they accept or decline), then invite them to any of your teams or projects with one click. You can also invite anyone by typing their username in a Team or People panel: friends get the invitation straight away, anyone else gets a friend request first and the invitation once they accept. Their email is never shown to the team.
@@ -26,6 +28,7 @@ Keep every hackathon you have registered for in one place. Hackcrew puts all you
 - **Import**: hackathons saved in the browser by older versions of the app can be imported into an account.
 - **Rate limits**: repeated wrong passwords, mass sign-ups, email floods and scripts hammering the API are slowed down, with a message saying how long to wait. See [Rate limits](#rate-limits).
 - **Error pages**: clear screens for a missing page or item (404), no access (403), an ended session (401, which returns you to the same page after signing in), no connection (retries by itself when you are back online), the server or database being down (503/500), too many requests (429), a new version after a deploy, and unexpected crashes (with technical details).
+- **Every screen size**: the same app on phones (from 320px wide), tablets, laptops and large screens, with bigger tap targets on touch screens. See [Screen sizes and browsers](#screen-sizes-and-browsers).
 - **Loading**: a thin bar along the top while pages or data load, and skeletons shaped like the page. Both appear only when there is a noticeable wait, so fast pages never flicker. Pages are downloaded on demand, so the app starts faster.
 - **Installable app**: install Hackcrew on a phone, tablet or computer and open it from the home screen or app list like any other app, full screen, with shortcuts to My tasks, Projects and Friends. It opens even without a connection and tells you when a new version is ready. See [Install as an app](#install-as-an-app).
 - **Android app**: a real Android app (APK for sharing, AAB for Google Play) with its own icon and splash screen. It opens your deployed site, so it always matches the website, and has Android touches: the back button, links opening in the browser, calendar export through the share sheet, and Google sign-in through the phone's browser. See [Android app](#android-app).
@@ -206,6 +209,54 @@ Profiles are private until you turn yours on under **Profile → Public profile*
 
 The heatmap counts, for each day of the last year, how many hackathons you were part of from kickoff to the later of the submission deadline and the final presentation (at most 60 days per hackathon), so it fills in from the dates you already track.
 
+## Verification and reset emails with Firebase
+
+Without an email service, Firebase Authentication can send the two account emails for free: **confirm your email** and **reset your password** (Spark plan: 1,000 verification and 150 reset emails a day). Team invitations, reminders and "Email the team" still need Brevo or Resend; without one, people hear about those through notifications and the bell.
+
+Accounts stay in MongoDB. Each gets a Firebase user with the same id, only so Firebase has an address to email; deleting the account deletes it too. The links in Firebase's emails open `/auth-action`, where confirming takes one click (email scanners that open links would otherwise use the one-time code up) and a reset shows Hackcrew's own new-password form. If the links still go to Firebase's own page, verification is noticed anyway the next time the app loads; password reset does need the custom page.
+
+Setup (Firebase console, same project as the Android app):
+
+1. **Build → Authentication → Get started.** Under **Sign-in method**, enable **Email/Password** (Firebase needs it to send these emails; Hackcrew still checks passwords itself).
+2. **Authentication → Templates**: click the pencil on any template, **Customize action URL**, and enter `https://<your site>/auth-action` (one URL for every template). For local testing use `http://localhost:5173/auth-action` and change it back before going live.
+3. **Authentication → Settings → Authorized domains**: add your site's domain (for example `hack-crew.vercel.app`).
+4. Optional: **Project settings → General → Public-facing name** `Hackcrew`, so the emails say Hackcrew; the templates' sender name and subject can be edited too.
+5. Set `FIREBASE_WEB_API_KEY` (Project settings → General → Web API Key) in `.env.local` and Vercel, next to `FIREBASE_SERVICE_ACCOUNT`.
+
+Firebase is used automatically when no email service is set up; `AUTH_EMAILS=firebase` uses it even with Brevo, `AUTH_EMAILS=own` never. The server log says "Verification and password reset emails are sent by Firebase" when it is on.
+
+## Notifications
+
+Besides the bell (worked out from your data each time it opens), Hackcrew can notify your devices, even when it is closed:
+
+| When | Who is told | Topic |
+| --- | --- | --- |
+| A submission deadline is near (the days chosen for each hackathon) | Everyone on the team | Deadlines |
+| Invited to a team or a project | The person invited | Invitations |
+| Someone joins a team or project | Everyone already on it | Invitations |
+| Someone asks to be your friend, or accepts your request | The other person | Friend requests |
+| A teammate assigns you a card | The person assigned | Cards |
+
+Turn them on under **Profile → Notifications** on each device: that page shows this device's state (on, off, blocked, and what to do about it), a **Send a test** button, a switch per topic, and every linked device with a button to remove it. The bell offers it too. Signing out unlinks the device; signing back in as the same person links it again. **Sign out of all devices** and deleting the account stop every device.
+
+How it works: `server/src/push.ts` keeps one record per device (`push_devices`) and sends with a 5-second limit, forgetting devices the push service says are gone. Browsers use Web Push through the service worker (`client/public/sw.js`; in development a push-only copy that caches nothing). Only real push services (Google, Mozilla, Apple, Microsoft) are accepted as addresses, so the server cannot be pointed at other sites. The Android app cannot use Web Push inside its web view, so it uses Firebase Cloud Messaging; tapping a notification opens its page, and one that arrives while the app is open shows as a banner.
+
+### Browsers (Web Push)
+
+1. Make a key pair once: `npx web-push generate-vapid-keys` (from the `server` folder).
+2. Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (`mailto:you@example.com`) in `.env.local` and in Vercel. Keep the same pair: a new one means everyone turns notifications on again.
+
+Works in Chrome, Edge, Firefox, Samsung Internet, Safari on Mac, and on iPhone/iPad (iOS 16.4+) only from the web app added to the Home Screen. **Brave** blocks it until you turn on *Use Google services for push messaging* at `brave://settings/privacy`; the page says so if it fails there.
+
+### Android app (Firebase Cloud Messaging)
+
+1. Create a free project at [console.firebase.google.com](https://console.firebase.google.com) (Google Analytics is not needed).
+2. **Add app → Android**, package name `com.hacktrack.app`. Download `google-services.json` and put it in `mobile/android/app/`. It is not secret, but it is specific to your project.
+3. **Project settings → Service accounts → Generate new private key.** Put the downloaded JSON in `FIREBASE_SERVICE_ACCOUNT` in `.env.local` and Vercel (one line of JSON, or `base64 -w0 key.json`). This one is secret: never commit it.
+4. Raise the app version, rebuild the APK (`google-services.json` is picked up automatically) and publish it with `npm run android:publish`.
+
+An APK built without `google-services.json` still works, but says notifications need the newer app: the push plugin would crash without Firebase, so the site only uses it in builds that have it (they add `HackcrewPush` to the User-Agent, see `mobile/capacitor.config.ts`).
+
 ## Rate limits
 
 Limits that protect accounts are counted in MongoDB (the `rate_limits` collection, cleaned up automatically), so they still apply after the server restarts or wakes from sleep. Anyone over a limit gets a `429` answer with a `Retry-After` header, and the app says how long to wait, for example "Too many failed sign-in attempts. Try again in 14 minutes."
@@ -279,6 +330,27 @@ Express serves both the API and the built React app from one port, so the app de
 
   Each reminder is claimed in the database before it is sent, so running both never sends one twice.
 
+## Screen sizes and browsers
+
+The layout adapts to the width of the window rather than to particular devices:
+
+| Width | Layout |
+| --- | --- |
+| Under 640px (phones) | One column. The main menu sits in its own scrollable row under the header. The project board shows one column at a time: swipe between columns or tap the column tabs above it |
+| 640–1023px (tablets, narrow windows) | Two-column areas where they fit; the main menu stays in its own row so the header buttons never run off the screen |
+| 1024–1440px | The full menu in the header; content stops at a readable width and is centred |
+| Over 1440px (large monitors) | The same design, scaled up smoothly with the width (about 111% at 1920px, 125% from 2560px), and the page grows from 1152px to 1280px wide (from 1536px) so it uses the screen instead of sitting small in the middle |
+
+On touch screens (phones and tablets, whatever their width) buttons, menu links and chips are at least 44px tall, small toggles answer to a tap around them, and text fields use 16px text so iPhone Safari does not zoom the page in. Text sizes are in `rem`, so they follow the text size people choose in their browser or phone settings. Full-height pages use the visible screen height (`dvh`), so mobile address bars do not cover the bottom.
+
+### Supported browsers
+
+The last two to three years of Chrome, Edge, Firefox, Safari (macOS and iOS) and Samsung Internet: in practice Chrome/Edge 111+, Safari 16.4+ (iOS 16.4+), Firefox 128+ and Samsung Internet 22+. These are the versions Tailwind CSS 4 needs. Older browsers get a notice at the bottom of the page asking them to update, because the styles cannot be drawn there. The Android app uses the phone's Chrome-based WebView, which updates through Google Play.
+
+### Checking layouts
+
+`npm run test:screens` opens every page in Chromium, Firefox and WebKit (the engine of Safari) at phone, tablet, laptop, desktop and large-monitor widths (320 to 2560px) and fails if a page scrolls sideways, anything sticks out of the screen or a touch target is too small. It also swipes and taps through the project board on a phone. It needs a MongoDB: `npm run db` first (or point `E2E_MONGODB_URI` at another database), and a one-time `npx playwright install` to download the browsers. Screenshots of every page and size are saved in `test-results/screens/`.
+
 ## Install as an app
 
 Hackcrew is a Progressive Web App: no app store, nothing to pay, and it works on Android, iPhone, iPad, Windows, macOS, Linux and ChromeOS. Once it is deployed over HTTPS:
@@ -328,6 +400,25 @@ The APK is written to `mobile/android/app/build/outputs/apk/debug/app-debug.apk`
 
 A build without `HACKCREW_URL` only works in the emulator; on a real phone it shows "Can't reach Hackcrew". The build prints a warning when that happens, and the app's offline screen shows the address it tried.
 
+### Offer it as a download on the website
+
+The home page (in the "Get the app" section) and the profile page show a **Download for Android** button with the version and size, and short install steps (allow your browser to install unknown apps; Play Protect may warn because the app is not from the Play Store). The button only appears once an APK has been published, and never inside the Android app itself. iPhone visitors are told how to add the website to their home screen instead.
+
+To publish a new version:
+
+1. Raise `versionCode` (by one) and `versionName` in `mobile/android/app/build.gradle`, so phones treat it as an update.
+2. Build it for the deployed site, then publish it:
+
+   ```bash
+   HACKCREW_URL=https://hack-crew.vercel.app npm run android:build
+   npm run android:publish
+   ```
+
+   `android:publish` copies the APK to `client/public/download/hackcrew.apk` with `hackcrew.json` (version, size, date) next to it, and refuses a build that does not open an `https` site.
+3. Commit both files and deploy. The download is served with the Android package type, is never cached by the app's offline support, and is checked for a newer build on every download.
+
+The published APK is a debug build signed with this computer's debug key, which is fine for sharing directly. Updates install over the old app only when they are signed with the same key, so build new versions on the same computer (or switch to the release signing below and publish the release APK instead). Each version adds about 4 MB to the git history; for many versions, attaching the APK to a GitHub release is lighter.
+
 ### Publish on Google Play
 
 1. Create an upload key once and keep it safe (losing it means you cannot update the app):
@@ -364,7 +455,7 @@ client/
   src/
     main.tsx                Routes; signed-out visitors are sent to /login
     index.css               Design tokens (colours, fonts) and shared .btn / .field styles
-    pages/                  Dashboard, hackathon page, Projects, project page, My tasks, Stats, Friends, profile,
+    pages/                  Home page (/), Dashboard, hackathon page, Projects, project page, My tasks, Stats, Friends, profile,
                             public profile, login, invite,
                             email confirmation, forgot and reset password, not found
     components/             Timeline, list rows, add/edit form, task checklist, notifications, header

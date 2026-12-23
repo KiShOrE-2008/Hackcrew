@@ -19,11 +19,14 @@
     "start": "npm run start -w server",
     "typecheck": "npm run typecheck -w client && npm run typecheck -w server",
     "lint": "npm run lint -w client",
+    "test:screens": "playwright test",
     "android:sync": "npm run sync -w mobile",
     "android:build": "npm run build:debug -w mobile",
+    "android:publish": "npm run publish-apk -w mobile",
     "android:open": "npm run open -w mobile"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "concurrently": "^10.0.6"
   }
 }

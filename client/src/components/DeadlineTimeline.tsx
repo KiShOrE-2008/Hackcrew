@@ -121,7 +121,13 @@ export const DeadlineTimeline: React.FC<DeadlineTimelineProps> = ({ hackathons }
                 >
                   {h.title}
                 </Link>
-                <div className="relative py-2.5">
+                {/* The whole row is the link, so the target is as tall as the row, not just the thin bar */}
+                <Link
+                  to={`/dashboard/hackathons/${h.id}`}
+                  aria-label={summary}
+                  title={summary}
+                  className="group relative block py-2.5 rounded"
+                >
                   {/* Month gridlines */}
                   {months.map((m) => (
                     <span
@@ -137,11 +143,8 @@ export const DeadlineTimeline: React.FC<DeadlineTimelineProps> = ({ hackathons }
                     style={{ left: `${todayLeft}%` }}
                     aria-hidden="true"
                   />
-                  <Link
-                    to={`/dashboard/hackathons/${h.id}`}
-                    aria-label={summary}
-                    title={summary}
-                    className={`relative block h-5 rounded-full overflow-hidden animate-grow-x ${
+                  <span
+                    className={`relative block h-5 rounded-full overflow-hidden animate-grow-x group-hover:brightness-110 ${
                       hasDeadline ? meta.barSoft : 'border border-dashed border-rule-strong'
                     } ${overdue ? 'ring-2 ring-danger' : ''}`}
                     style={{
@@ -154,7 +157,7 @@ export const DeadlineTimeline: React.FC<DeadlineTimelineProps> = ({ hackathons }
                       className={`absolute inset-y-0 left-0 ${meta.bar}`}
                       style={{ width: `${h.completion}%` }}
                     />
-                  </Link>
+                  </span>
                   {markerDates(h).map((m) => (
                     <span
                       key={m.label}
@@ -164,7 +167,7 @@ export const DeadlineTimeline: React.FC<DeadlineTimelineProps> = ({ hackathons }
                       aria-hidden="true"
                     />
                   ))}
-                </div>
+                </Link>
               </React.Fragment>
             );
           })}

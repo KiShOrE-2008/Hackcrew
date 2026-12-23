@@ -33,7 +33,7 @@ export default function InvitePage() {
     try {
       const { hackathonId } = await api.acceptInvite(token);
       window.dispatchEvent(new Event('hackathons-changed'));
-      navigate(`/dashboard/hackathons/${hackathonId}`);
+      navigate(`/dashboard/hackathons/${hackathonId}`, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not join the team.');
       setJoining(false);

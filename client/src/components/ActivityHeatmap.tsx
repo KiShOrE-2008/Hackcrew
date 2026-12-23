@@ -61,7 +61,7 @@ export const ActivityHeatmap: React.FC<Props> = ({ hackathons, subject }) => {
         >
           <div />
           <div
-            className="grid gap-[2px] h-4 text-[11px] text-ink-3"
+            className="grid gap-[2px] h-4 text-xs text-ink-3"
             style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}
             aria-hidden="true"
           >
@@ -72,7 +72,7 @@ export const ActivityHeatmap: React.FC<Props> = ({ hackathons, subject }) => {
             ))}
           </div>
 
-          <div className="grid grid-rows-7 gap-[2px] text-[10px] text-ink-3" aria-hidden="true">
+          <div className="grid grid-rows-7 gap-[2px] text-[0.625rem] text-ink-3" aria-hidden="true">
             {WEEKDAY_LABELS.map((label, i) => (
               <span key={i} className="flex items-center">
                 {label}

@@ -14,7 +14,7 @@ export const ProfileLinks: React.FC<{ links: Record<string, string> }> = ({ link
             href={links[id]}
             target="_blank"
             rel="me noopener noreferrer nofollow"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rule-strong bg-surface px-3 h-8 text-sm text-ink hover:border-accent hover:text-accent transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rule-strong bg-surface tap px-3 h-8 text-sm text-ink hover:border-accent hover:text-accent transition-colors"
           >
             {label}
             <ExternalLink className="w-3.5 h-3.5 text-ink-3" />

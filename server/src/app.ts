@@ -13,7 +13,9 @@ import { cronRouter } from './routes/cron.js';
 import { profileRouter } from './routes/profile.js';
 import { friendsRouter } from './routes/friends.js';
 import { projectsRouter } from './routes/projects.js';
+import { pushRouter } from './routes/push.js';
 import { apiRateLimit } from './rate-limit.js';
+import { sharePreview } from './share-preview.js';
 
 /** The whole app: API routes, and in production the built React site. Started by index.ts, or run by Vercel */
 export const app = express();
@@ -32,10 +34,14 @@ app.use('/api/notifications', notificationsRouter);
 app.use('/api/profile', profileRouter);
 app.use('/api/friends', friendsRouter);
 app.use('/api/projects', projectsRouter);
+app.use('/api/push', pushRouter);
 app.use('/api/cron', cronRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
+
+// Shared profile and invite links: the page with their own link preview (see share-preview.ts)
+app.get(['/u/:handle', '/invite/:token'], sharePreview);
 
 // In production the built React app is served from the same origin as the API
 const clientDist = fileURLToPath(new URL('../../client/dist/', import.meta.url));
@@ -49,6 +55,10 @@ if (env.isProduction && existsSync(clientDist)) {
           'Cache-Control',
           /[\\/]assets[\\/]/.test(filePath) ? 'public, max-age=31536000, immutable' : 'no-cache'
         );
+        if (filePath.endsWith('.apk')) {
+          res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+          res.setHeader('Content-Disposition', 'attachment; filename="Hackcrew.apk"');
+        }
       },
     })
   );

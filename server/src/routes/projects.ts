@@ -6,6 +6,7 @@ import { currentUserId, requireUser } from '../auth-middleware.js';
 import { accessFilter, isoDate, link, type ProjectDoc, type UserDoc } from '../models.js';
 import { areFriends, friendsOf, sendFriendRequest } from './friends.js';
 import { GitHubError, parseGitHubRepo, readRepository } from '../github.js';
+import { notify, notifyUser } from '../push.js';
 import type {
   BoardColumn,
   Milestone,
@@ -446,6 +447,12 @@ projectsRouter.post('/:id/invite/accept', async (req, res) => {
     res.status(404).json({ error: 'This invitation is no longer available. It may have been withdrawn.' });
     return;
   }
+  await notify(doc.memberIds.filter((id) => !id.equals(actor._id)).concat(doc.ownerId.equals(actor._id) ? [] : [doc.ownerId]), {
+    topic: 'invites',
+    title: `${actor.name} joined ${doc.title}`,
+    body: 'They can see the board and pick up cards now.',
+    url: `/projects/${doc._id.toHexString()}`,
+  });
   res.json({ project: await fullView(doc, actor._id) });
 });
 
@@ -629,6 +636,7 @@ projectsRouter.post('/:id/tasks', async (req, res) => {
     res.status(400).json({ error: `A project can have up to ${MAX_TASKS} cards. Delete finished ones to add more.` });
     return;
   }
+  if (assignee && assignee !== actor._id.toHexString()) await notifyAssigned(assignee, actor, doc, task.title);
   res.status(201).json({ project: await fullView(doc, actor._id), task });
 });
 
@@ -703,8 +711,22 @@ projectsRouter.patch('/:id/tasks/:taskId', async (req, res) => {
     res.status(404).json({ error: TASK_GONE });
     return;
   }
+  if (changes.assigneeId && changes.assigneeId !== task.assigneeId && changes.assigneeId !== me) {
+    await notifyAssigned(changes.assigneeId, actor, doc, title);
+  }
   res.json({ project: await fullView(doc, actor._id) });
 });
+
+/** Tells someone a teammate gave them a card */
+async function notifyAssigned(assigneeId: string, actor: { name: string }, project: ProjectDoc, title: string) {
+  if (!ObjectId.isValid(assigneeId)) return;
+  await notifyUser(new ObjectId(assigneeId), {
+    topic: 'tasks',
+    title: `${actor.name} assigned you a card`,
+    body: `${title} · ${project.title}`,
+    url: `/projects/${project._id.toHexString()}`,
+  });
+}
 
 projectsRouter.delete('/:id/tasks/:taskId', async (req, res) => {
   const filter = accessibleById(req.params.id, res);
@@ -992,6 +1014,16 @@ projectsRouter.post('/:id/members', async (req, res) => {
   if (!doc) {
     res.status(409).json({ error: `${target.name} is already on this project or invited.` });
     return;
+  }
+  // Someone who still has to accept a friend request first is told by that request's notification
+  if (known) {
+    await notifyUser(target._id, {
+      topic: 'invites',
+      title: `${actor.name} invited you to the project ${doc.title}`,
+      body: 'Accept or decline on your Friends page.',
+      url: '/friends',
+      tag: `project-${doc._id.toHexString()}`,
+    });
   }
   res.status(201).json({ project: await fullView(doc, actor._id), awaitingFriend: !known });
 });

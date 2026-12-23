@@ -4,6 +4,7 @@ import { api, safeNextPath } from '@/lib/api';
 import { isNativeApp } from '@/lib/pwa';
 import { cleanUsernameInput, suggestUsername } from '@/lib/utils';
 import { Eye, EyeOff } from 'lucide-react';
+import { useStartDemo } from '@/components/DemoProgress';
 import { Wordmark } from '@/components/Navbar';
 
 const GOOGLE_ERRORS: Record<string, string> = {
@@ -20,7 +21,6 @@ export default function LoginPage() {
   const [mode, setMode] = useState<'signin' | 'signup'>(
     searchParams.get('mode') === 'signup' ? 'signup' : 'signin'
   );
-  const [demoLoading, setDemoLoading] = useState(false);
   // Where to go after signing in, e.g. back to an invite link
   const next = safeNextPath(searchParams.get('next')) ?? '/dashboard';
   const [name, setName] = useState('');
@@ -49,24 +49,14 @@ export default function LoginPage() {
       } else {
         await api.login(email, password);
       }
-      navigate(next);
+      navigate(next, { replace: true });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Something went wrong. Try again.');
       setLoading(false);
     }
   };
 
-  const handleDemo = async () => {
-    setDemoLoading(true);
-    setErrorMsg(null);
-    try {
-      await api.demo();
-      navigate(next);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not start the demo. Try again.');
-      setDemoLoading(false);
-    }
-  };
+  const demo = useStartDemo(next);
 
   const switchMode = () => {
     setMode(isSignup ? 'signin' : 'signup');
@@ -82,9 +72,11 @@ export default function LoginPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-paper grid lg:grid-cols-2">
+    <div className="min-h-dvh bg-paper grid lg:grid-cols-2">
       <main className="flex flex-col px-6 sm:px-10 py-8">
-        <Wordmark />
+        <Link to="/" className="tap-area self-start rounded-md" aria-label="Hackcrew home">
+          <Wordmark />
+        </Link>
 
         <div className="flex-1 flex items-center">
           <div className="w-full max-w-sm mx-auto lg:mx-0 lg:ml-[12%] py-12">
@@ -103,9 +95,9 @@ export default function LoginPage() {
               </div>
             )}
 
-            {errorMsg && (
+            {(errorMsg || demo.error) && (
               <div role="alert" className="mt-6 px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
-                {errorMsg}
+                {errorMsg || demo.error}
               </div>
             )}
 
@@ -143,7 +135,7 @@ export default function LoginPage() {
                       value={username}
                       onChange={(e) => setUsernameEdit(cleanUsernameInput(e.target.value))}
                       placeholder="your-name"
-                      className="flex-1 min-w-0 bg-transparent py-2 pl-1 pr-3 text-sm text-ink focus:outline-none"
+                      className="tap flex-1 min-w-0 bg-transparent py-2 pl-1 pr-3 text-sm text-ink focus:outline-none"
                     />
                   </div>
                   <p className="mt-1 text-xs text-ink-3">Letters, numbers and dashes. You can sign in with it and change it later.</p>
@@ -232,8 +224,8 @@ export default function LoginPage() {
                 </svg>
                 Continue with Google
               </a>
-              <button type="button" onClick={handleDemo} disabled={demoLoading} className="btn btn-ghost w-full h-11">
-                {demoLoading ? 'Starting the demo…' : 'Try the demo, no account needed'}
+              <button type="button" onClick={demo.start} disabled={demo.starting} className="btn btn-ghost w-full h-11">
+                Try the demo, no account needed
               </button>
             </div>
 
@@ -276,6 +268,7 @@ export default function LoginPage() {
           </div>
         </div>
       </aside>
+      {demo.overlay}
     </div>
   );
 }

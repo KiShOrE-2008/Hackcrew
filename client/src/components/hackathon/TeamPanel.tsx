@@ -173,7 +173,7 @@ export const TeamPanel: React.FC<Props> = ({
                 <ul className="space-y-1.5">
                   {invitable.map((f) => (
                     <li key={f.userId} className="flex items-center gap-2">
-                      <span className="w-7 h-7 rounded-full bg-sunken text-ink-2 text-[11px] font-semibold flex items-center justify-center shrink-0">
+                      <span className="w-7 h-7 rounded-full bg-sunken text-ink-2 text-xs font-semibold flex items-center justify-center shrink-0">
                         {getInitials(f.name)}
                       </span>
                       <span className="min-w-0 flex-1 text-sm truncate">

@@ -18,6 +18,7 @@ import { inviteEmail, teamUpdateEmail } from '../emails.js';
 import { isDeliverable, sendMail } from '../mailer.js';
 import { hashToken, newRawToken } from '../tokens.js';
 import { areFriends, sendFriendRequest } from './friends.js';
+import { notifyUser } from '../push.js';
 import type { MyTask, TaskView } from '../../../client/src/lib/types.js';
 import type { UserDoc } from '../models.js';
 
@@ -335,6 +336,16 @@ async function inviteAccount(doc: HackathonDoc, inviter: UserDoc, target: UserDo
     ...(held ? { waitingForFriendship: true } : {}),
   });
   const emailed = !held && isDeliverable(target.email) ? await sendMail(inviteEmail(target.email, inviter.name, doc, token)) : false;
+  // A held invitation arrives with the friend request instead, which has its own notification
+  if (!held) {
+    await notifyUser(target._id, {
+      topic: 'invites',
+      title: `${inviter.name} invited you to ${doc.title}`,
+      body: `Join team ${doc.teamName || doc.title} on Hackcrew. Accept or decline on your Friends page.`,
+      url: '/friends',
+      tag: `team-${doc._id.toHexString()}`,
+    });
+  }
   return { hackathon: updated!, emailed };
 }
 

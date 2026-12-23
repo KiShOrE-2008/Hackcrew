@@ -64,7 +64,7 @@ export const RemindersPanel: React.FC<Props> = ({ reminders, hasDeadline, canEma
                   type="button"
                   onClick={() => toggleDay(d)}
                   aria-pressed={on}
-                  className={`px-3 h-8 rounded-lg text-sm border transition-colors cursor-pointer ${
+                  className={`tap px-3 h-8 rounded-lg text-sm border transition-colors cursor-pointer ${
                     on ? 'bg-accent-soft border-accent text-accent font-medium' : 'border-rule-strong text-ink-2 hover:bg-sunken'
                   }`}
                 >

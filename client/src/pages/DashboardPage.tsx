@@ -41,8 +41,9 @@ const byUrgency = (a: HackathonView, b: HackathonView) => {
 };
 
 export default function DashboardPage() {
-  const [hackathons, setHackathons] = useState<HackathonView[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  // Coming back to this page shows the last list straight away while it refreshes
+  const [hackathons, setHackathons] = useState<HackathonView[]>(() => api.cached.hackathons() ?? []);
+  const [loaded, setLoaded] = useState(() => api.cached.hackathons() !== undefined);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -150,14 +151,14 @@ export default function DashboardPage() {
   const activeCount = hackathons.filter((h) => !isFinished(h)).length;
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="min-h-dvh bg-paper">
       <Navbar
         onAddHackathon={() => setIsNewModalOpen(true)}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
       />
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+      <main className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
         <div className="max-w-2xl">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">Your hackathons</h1>
           {loaded && (
@@ -256,7 +257,7 @@ export default function DashboardPage() {
                         role="tab"
                         aria-selected={isActive}
                         onClick={() => setActiveFilter(f.id)}
-                        className={`px-3 h-8 rounded-lg text-sm transition-colors cursor-pointer ${
+                        className={`tap px-3 h-8 rounded-lg text-sm transition-colors cursor-pointer ${
                           isActive ? 'bg-ink text-paper font-medium' : 'text-ink-2 hover:bg-sunken'
                         }`}
                       >

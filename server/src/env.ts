@@ -21,6 +21,27 @@ function emailTransport(): 'log' | 'brevo' | 'resend' {
   return 'log';
 }
 
+export interface ServiceAccount {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+  token_uri?: string;
+}
+
+/** FIREBASE_SERVICE_ACCOUNT as pasted from the Firebase console's JSON file, or that JSON base64-encoded */
+function parseServiceAccount(raw: string | undefined): ServiceAccount | null {
+  if (!raw?.trim()) return null;
+  try {
+    const text = raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8');
+    const json = JSON.parse(text) as ServiceAccount;
+    if (!json.project_id || !json.client_email || !json.private_key) throw new Error('missing fields');
+    return json;
+  } catch (err) {
+    console.error(`FIREBASE_SERVICE_ACCOUNT could not be read (${err instanceof Error ? err.message : err}); app notifications are off.`);
+    return null;
+  }
+}
+
 export const env = {
   // Hosts set PORT in production; in development the API keeps its own port so it never collides with Vite
   port: Number(isProduction ? process.env.PORT : process.env.API_PORT) || 4000,
@@ -48,6 +69,23 @@ export const env = {
   // GitHub API for project repositories. A token is optional: it raises the limit from 60 to 5,000 requests an hour
   githubApiUrl: (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''),
   githubToken: process.env.GITHUB_TOKEN,
+  // Web push (browsers): a VAPID key pair, made once with `npx web-push generate-vapid-keys`
+  vapidPublicKey: process.env.VAPID_PUBLIC_KEY,
+  vapidPrivateKey: process.env.VAPID_PRIVATE_KEY,
+  // Who push services contact about these notifications: a mailto: address or the site's https address
+  vapidSubject: process.env.VAPID_SUBJECT,
+  // Android app (Firebase Cloud Messaging): the Firebase service account key, as JSON or base64-encoded JSON
+  firebaseServiceAccount: parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT),
+  // Firebase Authentication can send the verification and password reset emails for free (see README):
+  // the project's Web API key (Firebase console -> Project settings -> General). Needs the service account too
+  firebaseWebApiKey: process.env.FIREBASE_WEB_API_KEY,
+  // Who sends those two emails: firebase, or own (Brevo/Resend). Default: Firebase when it is set up and no
+  // email service is
+  authEmails: process.env.AUTH_EMAILS,
+  // For tests only: a stand-in for Google's token and FCM endpoints, and push endpoints on any host
+  fcmApiUrl: (process.env.FCM_API_URL || 'https://fcm.googleapis.com').replace(/\/$/, ''),
+  googleTokenUrl: process.env.GOOGLE_TOKEN_URL,
+  allowAnyPushEndpoint: !isProduction && process.env.PUSH_ALLOW_ANY_ENDPOINT === 'true',
   // How often the server itself checks for reminder emails to send; 0 turns the built-in check off
   reminderIntervalMinutes: Number(process.env.REMINDER_INTERVAL_MINUTES ?? 15),
 };

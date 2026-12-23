@@ -41,3 +41,10 @@ mobile/www/
 *.jks
 *.keystore
 mobile/android/keystore.properties
+
+# Playwright (npm run test:screens)
+test-results/
+playwright-report/
+
+# Firebase service account keys (secret; the key goes in FIREBASE_SERVICE_ACCOUNT instead)
+*firebase-adminsdk*.json

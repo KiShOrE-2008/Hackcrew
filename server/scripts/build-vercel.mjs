@@ -49,6 +49,9 @@ await build({
   logLevel: 'warning',
 });
 
+// The page the function fills in for link previews, next to the bundle
+cpSync(`${clientDist}index.html`, `${fn}index.html`);
+
 writeFileSync(
   `${fn}.vc-config.json`,
   JSON.stringify(
@@ -76,6 +79,19 @@ writeFileSync(
         { src: '^/assets/(.*)$', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
         // The page, service worker and manifest are checked on every load, so a new deploy reaches people at once
         { src: '^/(sw\\.js|manifest\\.webmanifest|index\\.html)$', headers: { 'Cache-Control': 'no-cache' }, continue: true },
+        // The Android app: saved as a file (not opened), and checked for a newer build on every download
+        {
+          src: '^/download/hackcrew\\.apk$',
+          headers: {
+            'Content-Type': 'application/vnd.android.package-archive',
+            'Content-Disposition': 'attachment; filename="Hackcrew.apk"',
+            'Cache-Control': 'no-cache',
+          },
+          continue: true,
+        },
+        { src: '^/download/hackcrew\\.json$', headers: { 'Cache-Control': 'no-cache' }, continue: true },
+        // Shared profile and invite links: the function fills in their own link preview (server/src/share-preview.ts)
+        { src: '^/(u|invite)/[^/]+/?$', dest: '/api' },
         // Every API request goes to the Express function, which sees the original path
         { src: '^/api(/.*)?$', dest: '/api' },
         { handle: 'filesystem' },

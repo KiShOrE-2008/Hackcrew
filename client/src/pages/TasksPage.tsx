@@ -64,7 +64,12 @@ const byDue = (a: Item, b: Item) =>
   (a.dueDate ? new Date(a.dueDate).getTime() : Infinity) - (b.dueDate ? new Date(b.dueDate).getTime() : Infinity);
 
 export default function TasksPage() {
-  const [tasks, setTasks] = useState<Item[] | null>(null);
+  // Coming back to this page shows the last tasks straight away while they refresh
+  const [tasks, setTasks] = useState<Item[] | null>(() => {
+    const hackathonTasks = api.cached.myTasks();
+    const projectTasks = api.cached.myProjectTasks();
+    return hackathonTasks && projectTasks ? [...hackathonTasks.map(fromHackathon), ...projectTasks.map(fromProject)] : null;
+  });
   const [source, setSource] = useState<SourceFilter>('all');
   const [error, setError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -160,7 +165,7 @@ export default function TasksPage() {
   };
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="min-h-dvh bg-paper">
       <Navbar />
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
         <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">My tasks</h1>
@@ -183,7 +188,7 @@ export default function TasksPage() {
                 role="tab"
                 aria-selected={source === id}
                 onClick={() => setSource(id)}
-                className={`px-3 h-8 rounded-lg text-sm whitespace-nowrap transition-colors cursor-pointer ${
+                className={`tap px-3 h-8 rounded-lg text-sm whitespace-nowrap transition-colors cursor-pointer ${
                   source === id ? 'bg-ink text-paper font-medium' : 'text-ink-2 hover:bg-sunken hover:text-ink'
                 }`}
               >

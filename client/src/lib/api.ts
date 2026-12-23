@@ -58,8 +58,24 @@ const announceActivity = () => window.dispatchEvent(new CustomEvent('api-activit
 /** Error status 0: the request never reached the server (offline, or the server is down) */
 export const NETWORK_ERROR = 0;
 
+/*
+ * The last answer to every GET, so a page you come back to shows at once and refreshes in the background
+ * (api.cached). Any change (POST, PATCH, DELETE: edits, deletes, sign-in, sign-out) and any 401 clears it all,
+ * so nothing out of date or from another account is shown after an edit
+ */
+const recent = new Map<string, unknown>();
+const recentlyLoaded = <T,>(url: string) => recent.get(url) as T | undefined;
+// Counts changes, so a read that was already under way when something changed is not remembered
+let changes = 0;
+
 async function request<T>(url: string, init?: RequestInit & { background?: boolean }): Promise<T> {
   const { background, ...options } = init ?? {};
+  const isRead = (options.method ?? 'GET').toUpperCase() === 'GET';
+  if (!isRead) {
+    changes++;
+    recent.clear();
+  }
+  const changesAtStart = changes;
   if (!background) {
     inFlight++;
     announceActivity();
@@ -84,6 +100,12 @@ async function request<T>(url: string, init?: RequestInit & { background?: boole
     }
   }
   const body = await res.json().catch(() => ({}));
+  if (!isRead) {
+    // A change that finished also makes reads started during it out of date
+    changes++;
+    recent.clear();
+  }
+  if (res.status === 401) recent.clear();
   if (!res.ok) {
     // An expired session sends the user back to sign in, then returns them to this page
     if (res.status === 401 && typeof window !== 'undefined' && !url.startsWith('/api/auth/')) {
@@ -92,6 +114,7 @@ async function request<T>(url: string, init?: RequestInit & { background?: boole
     }
     throw new ApiError(body.error || `Request failed (${res.status})`, res.status, body);
   }
+  if (isRead && changes === changesAtStart) recent.set(url, body);
   return body as T;
 }
 
@@ -121,7 +144,34 @@ const send = (method: string, body?: unknown): RequestInit => ({
 });
 const projectOf = (r: { project: ProjectView }) => r.project;
 
+export interface PushConfig {
+  // The server's VAPID key for browsers, or null when browser notifications are not set up
+  webPublicKey: string | null;
+  // Whether the Android app can get notifications (Firebase is set up)
+  app: boolean;
+}
+
+export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines';
+
+export interface PushSettings {
+  prefs: Record<PushTopic, boolean>;
+  devices: { id: string; kind: 'web' | 'fcm'; key: string; label: string; createdAt: string }[];
+}
+
+let pushConfigOnce: Promise<PushConfig> | null = null;
+
 export const api = {
+  /** What these GETs last returned in this tab, if nothing has changed since; for showing a page at once */
+  cached: {
+    me: () => recentlyLoaded<{ user: CurrentUser }>('/api/auth/me')?.user,
+    notifications: () => recentlyLoaded<{ notifications: AppNotification[] }>('/api/notifications')?.notifications,
+    hackathons: () => recentlyLoaded<{ hackathons: HackathonView[] }>('/api/hackathons')?.hackathons,
+    hackathon: (id: string) => recentlyLoaded<{ hackathon: HackathonView }>(hackathonUrl(id))?.hackathon,
+    projects: () => recentlyLoaded<{ projects: ProjectSummary[] }>('/api/projects')?.projects,
+    project: (id: string) => recentlyLoaded<{ project: ProjectView }>(projectUrl(id))?.project,
+    myTasks: () => recentlyLoaded<{ tasks: MyTask[] }>('/api/hackathons/my-tasks')?.tasks,
+    myProjectTasks: () => recentlyLoaded<{ tasks: MyProjectTask[] }>('/api/projects/my-tasks')?.tasks,
+  },
   me: () => request<{ user: CurrentUser }>('/api/auth/me').then((r) => r.user),
   // login is an email address or a username
   login: (login: string, password: string) =>
@@ -154,6 +204,10 @@ export const api = {
     request<{ ok: true }>('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) }),
   forgotPassword: (email: string) =>
     request<{ ok: true }>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
+  // The one-time code from a link in Firebase's verification or reset email (see AuthActionPage)
+  firebaseAction: (
+    action: { mode: 'verifyEmail' | 'checkReset'; oobCode: string } | { mode: 'resetPassword'; oobCode: string; newPassword: string }
+  ) => request<{ ok?: true; email?: string; user?: CurrentUser }>('/api/auth/firebase-action', send('POST', action)),
   resetPassword: (token: string, newPassword: string) =>
     request<{ user: CurrentUser }>('/api/auth/reset-password', {
       method: 'POST',
@@ -211,6 +265,19 @@ export const api = {
   myTasks: () => request<{ tasks: MyTask[] }>('/api/hackathons/my-tasks').then((r) => r.tasks),
 
   // Polled in the background, so it never shows the loading bar
+  // Device notifications (lib/push.ts). The config rarely changes, so it is asked for once per page load
+  pushConfig: () =>
+    (pushConfigOnce ??= request<PushConfig>('/api/push/config').catch((err) => {
+      pushConfigOnce = null;
+      throw err;
+    })),
+  pushSettings: () => request<PushSettings>('/api/push'),
+  addPushDevice: (device: { kind: 'web'; subscription: PushSubscriptionJSON } | { kind: 'fcm'; token: string }) =>
+    request<{ ok: true }>('/api/push/devices', send('POST', device)),
+  removePushDevice: (which: { key: string } | { id: string }) => request<{ ok: true }>('/api/push/devices', send('DELETE', which)),
+  setPushPrefs: (prefs: Partial<PushSettings['prefs']>) =>
+    request<{ prefs: PushSettings['prefs'] }>('/api/push/prefs', send('PATCH', prefs)).then((r) => r.prefs),
+  sendTestPush: () => request<{ devices: number; sent: number }>('/api/push/test', send('POST')),
   notifications: () =>
     request<{ notifications: AppNotification[] }>('/api/notifications', { background: true }).then((r) => r.notifications),
   markNotificationsRead: () => request<{ ok: true }>('/api/notifications/read-all', { method: 'POST' }),

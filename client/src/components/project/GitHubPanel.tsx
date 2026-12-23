@@ -147,7 +147,7 @@ export const GitHubPanel: React.FC<Props> = ({ project, now, syncing, onSync, on
                             {card && <span className="text-ink-2"> · card “{card.title}”</span>}
                           </p>
                         </div>
-                        <span className={`text-[11px] font-medium rounded px-1.5 py-0.5 h-fit shrink-0 ${PULL_STATE[p.state].tone}`}>
+                        <span className={`text-xs font-medium rounded px-1.5 py-0.5 h-fit shrink-0 ${PULL_STATE[p.state].tone}`}>
                           {PULL_STATE[p.state].label}
                         </span>
                       </li>

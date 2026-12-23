@@ -4,8 +4,8 @@ import { Wordmark } from './Navbar';
 
 /** Simple centred layout for the account pages reached from emails */
 export const AuthShell: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <div className="min-h-screen bg-paper flex flex-col px-6 sm:px-10 py-8">
-    <Link to="/dashboard" className="self-start rounded-md">
+  <div className="min-h-dvh bg-paper flex flex-col px-6 sm:px-10 py-8">
+    <Link to="/" className="tap-area self-start rounded-md" aria-label="Hackcrew home">
       <Wordmark />
     </Link>
     <main className="flex-1 flex items-center">

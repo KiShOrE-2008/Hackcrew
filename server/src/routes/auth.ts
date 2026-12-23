@@ -16,6 +16,18 @@ import { consumeAppLogin, consumeToken, issueToken } from '../tokens.js';
 import { escapeHtml } from '../mailer.js';
 import { insertUserWithUsername, isDuplicateUsername, isUsernameTaken, usernameSchema } from '../usernames.js';
 import { check, clear, clientIp, hit, limitByIp, tooMany, type Limit } from '../rate-limit.js';
+import {
+  applyFirebaseVerification,
+  checkFirebaseReset,
+  consumeFirebaseReset,
+  deleteFirebaseUser,
+  FirebaseAuthError,
+  firebaseEmailsReady,
+  firebaseSaysVerified,
+  sendFirebasePasswordReset,
+  sendFirebaseVerification,
+  useFirebaseEmails,
+} from '../firebase.js';
 
 export const authRouter = Router();
 
@@ -150,6 +162,15 @@ const allowEmailTo = async (address: string) => (await hit(EMAILS_ADDRESS, addre
 
 async function sendVerification(user: UserDoc) {
   if (user.isDemo || user.emailVerified || !(await allowEmailTo(user.email))) return false;
+  if (useFirebaseEmails()) {
+    try {
+      await sendFirebaseVerification(user._id.toHexString(), user.email);
+      return true;
+    } catch (err) {
+      console.error('Firebase could not send the verification email:', err instanceof Error ? err.message : err);
+      return false;
+    }
+  }
   const token = await issueToken(user._id, 'verify_email', VERIFY_TTL_MS);
   return sendMail(verificationEmail(user.email, user.name, token));
 }
@@ -199,10 +220,85 @@ authRouter.post('/forgot-password', limitByIp(RESET_REQUESTS_IP, 'Too many reset
   const { users } = await collections();
   const user = await users.findOne({ email: parsed.data.email });
   if (user && !user.isDemo && (await allowEmailTo(user.email))) {
-    const token = await issueToken(user._id, 'reset_password', RESET_TTL_MS);
-    await sendMail(passwordResetEmail(user.email, user.name, token));
+    if (useFirebaseEmails()) {
+      await sendFirebasePasswordReset(user._id.toHexString(), user.email).catch((err) =>
+        console.error('Firebase could not send the reset email:', err instanceof Error ? err.message : err)
+      );
+    } else {
+      const token = await issueToken(user._id, 'reset_password', RESET_TTL_MS);
+      await sendMail(passwordResetEmail(user.email, user.name, token));
+    }
   }
   res.json({ ok: true });
+});
+
+// --- Links in Firebase's emails ---------------------------------------------
+// Firebase's verification and reset emails link to /auth-action, which sends their one-time code here
+
+const firebaseActionSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('verifyEmail'), oobCode: z.string().min(10).max(500) }),
+  z.object({ mode: z.literal('checkReset'), oobCode: z.string().min(10).max(500) }),
+  z.object({
+    mode: z.literal('resetPassword'),
+    oobCode: z.string().min(10).max(500),
+    newPassword: z.string().min(8, 'Use at least 8 characters for your new password').max(200),
+  }),
+]);
+
+const FIREBASE_LINK_ERRORS: Record<string, string> = {
+  EXPIRED_OOB_CODE: 'This link has expired. Ask for a new one.',
+  INVALID_OOB_CODE: 'This link is invalid or was already used. Ask for a new one.',
+  USER_DISABLED: 'This account is disabled.',
+};
+
+/** "a•••@gmail.com", so the reset page can say which account without showing the whole address */
+const maskEmail = (email: string) => email.replace(/^(.)[^@]*(@.*)$/, (_m, first, domain) => `${first}•••${domain}`);
+
+authRouter.post('/firebase-action', limitByIp(LINK_TRIES_IP), async (req, res) => {
+  const parsed = firebaseActionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0].message });
+    return;
+  }
+  const { users, tokens } = await collections();
+  try {
+    if (parsed.data.mode === 'verifyEmail') {
+      const { uid, email } = await applyFirebaseVerification(parsed.data.oobCode);
+      // Firebase users have the Hackcrew account's id; the address must still be the account's current one
+      const filter = uid && ObjectId.isValid(uid) ? { _id: new ObjectId(uid), email } : { email };
+      const updated = await users.updateOne(filter, { $set: { emailVerified: true } });
+      if (updated.matchedCount === 0) {
+        res.status(400).json({ error: 'This link is for an address that is no longer on a Hackcrew account.' });
+        return;
+      }
+      res.json({ ok: true });
+      return;
+    }
+    if (parsed.data.mode === 'checkReset') {
+      res.json({ email: maskEmail(await checkFirebaseReset(parsed.data.oobCode)) });
+      return;
+    }
+    // Using the link up first, so it works only once, then setting Hackcrew's own password
+    const email = await consumeFirebaseReset(parsed.data.oobCode);
+    const user = await users.findOneAndUpdate(
+      { email },
+      { $set: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 12), emailVerified: true }, $inc: { sessionVersion: 1 } },
+      { returnDocument: 'after' }
+    );
+    if (!user) {
+      res.status(400).json({ error: 'This account no longer exists.' });
+      return;
+    }
+    await tokens.deleteMany({ userId: user._id, purpose: { $in: ['verify_email', 'reset_password'] } });
+    await createSession(res, user);
+    res.json({ user: toPublicUser(user) });
+  } catch (err) {
+    if (err instanceof FirebaseAuthError) {
+      res.status(400).json({ error: FIREBASE_LINK_ERRORS[err.code] ?? 'This link did not work. Ask for a new one.' });
+      return;
+    }
+    throw err;
+  }
 });
 
 // Set a new password from the emailed link. This also proves the email, and signs out every other session
@@ -271,15 +367,36 @@ authRouter.post('/logout', (_req, res) => {
   res.json({ ok: true });
 });
 
+// With Firebase's own confirmation page (no custom action URL) Hackcrew hears nothing, so the account asks
+// Firebase now and then while it is unconfirmed
+const FIREBASE_CHECK_MS = 30_000;
+const firebaseChecked = new Map<string, number>();
+
+async function catchUpFirebaseVerification(user: UserDoc) {
+  if (user.emailVerified || user.isDemo || !useFirebaseEmails()) return user;
+  const id = user._id.toHexString();
+  if (Date.now() - (firebaseChecked.get(id) ?? 0) < FIREBASE_CHECK_MS) return user;
+  firebaseChecked.set(id, Date.now());
+  try {
+    if (!(await firebaseSaysVerified(id))) return user;
+    const { users } = await collections();
+    await users.updateOne({ _id: user._id }, { $set: { emailVerified: true } });
+    return { ...user, emailVerified: true };
+  } catch {
+    return user;
+  }
+}
+
 authRouter.get('/me', requireUser('Not signed in'), async (_req, res) => {
   const { users } = await collections();
-  const user = await users.findOne({ _id: currentUserId(res) });
-  if (!user) {
+  const found = await users.findOne({ _id: currentUserId(res) });
+  if (!found) {
     // The account was deleted after the session was issued
     deleteSession(res);
     res.status(401).json({ error: 'Not signed in' });
     return;
   }
+  const user = await catchUpFirebaseVerification(found);
   res.json({ user: toPublicUser(user) });
 });
 
@@ -372,8 +489,10 @@ authRouter.post('/password', requireUser('Not signed in'), async (req, res) => {
 
 // Sign out every device, including this one
 authRouter.post('/logout-all', requireUser('Not signed in'), async (_req, res) => {
-  const { users } = await collections();
+  const { users, pushDevices } = await collections();
   await users.updateOne({ _id: currentUserId(res) }, { $inc: { sessionVersion: 1 } });
+  // A lost or shared device should stop showing this account's notifications too
+  await pushDevices.deleteMany({ userId: currentUserId(res) });
   deleteSession(res);
   res.json({ ok: true });
 });
@@ -426,6 +545,13 @@ authRouter.delete('/me', requireUser('Not signed in'), async (req, res) => {
   await projects.updateMany({ 'pendingInvites.userId': user._id }, { $pull: { pendingInvites: { userId: user._id } } });
   await friendships.deleteMany({ $or: [{ requesterId: user._id }, { addresseeId: user._id }] });
   await invites.deleteMany({ $or: [{ inviteeUserId: user._id }, { invitedBy: user._id }] });
+  await (await collections()).pushDevices.deleteMany({ userId: user._id });
+  // Its Firebase user (made for verification emails) goes too, so the address can sign up again later
+  if (firebaseEmailsReady()) {
+    await deleteFirebaseUser(user._id.toHexString()).catch((err) =>
+      console.error('Could not delete the Firebase user:', err instanceof Error ? err.message : err)
+    );
+  }
   await users.deleteOne({ _id: user._id });
   deleteSession(res);
   res.json({ ok: true });

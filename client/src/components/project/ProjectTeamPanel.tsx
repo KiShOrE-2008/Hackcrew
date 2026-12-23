@@ -93,7 +93,7 @@ export const ProjectTeamPanel: React.FC<Props> = ({ project, currentUserId, now,
           <ul className="mt-2 space-y-2">
             {project.invited.map((p) => (
               <li key={p.userId} className="flex items-center gap-2">
-                <span className="w-7 h-7 rounded-full bg-sunken text-ink-2 text-[10px] font-semibold flex items-center justify-center shrink-0">
+                <span className="w-7 h-7 rounded-full bg-sunken text-ink-2 text-xs font-semibold flex items-center justify-center shrink-0">
                   {getInitials(p.name)}
                 </span>
                 <span className="min-w-0 flex-1">
@@ -101,7 +101,7 @@ export const ProjectTeamPanel: React.FC<Props> = ({ project, currentUserId, now,
                   <span className="block text-xs text-ink-3 truncate">@{p.username}</span>
                 </span>
                 <span
-                  className={`text-[11px] px-1.5 py-0.5 rounded shrink-0 ${p.waitingForFriendship ? 'bg-sunken text-ink-2' : 'bg-warn-soft text-warn'}`}
+                  className={`text-xs px-1.5 py-0.5 rounded shrink-0 ${p.waitingForFriendship ? 'bg-sunken text-ink-2' : 'bg-warn-soft text-warn'}`}
                   title={p.waitingForFriendship ? 'They get the invitation once they accept your friend request' : 'Waiting for them to accept'}
                 >
                   {p.waitingForFriendship ? 'Friend request sent' : 'Invited'}
@@ -151,7 +151,7 @@ export const ProjectTeamPanel: React.FC<Props> = ({ project, currentUserId, now,
               <ul className="space-y-2">
                 {candidates.map((p) => (
                   <li key={p.userId} className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-full bg-sunken text-ink-2 text-[10px] font-semibold flex items-center justify-center shrink-0">
+                    <span className="w-7 h-7 rounded-full bg-sunken text-ink-2 text-xs font-semibold flex items-center justify-center shrink-0">
                       {getInitials(p.name)}
                     </span>
                     <span className="min-w-0 flex-1">

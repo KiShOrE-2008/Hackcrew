@@ -8,10 +8,15 @@
  * - Built code in /assets (file names change with every build): cache first.
  * - Icons, the manifest and Google Fonts: served from the cache and refreshed in the background.
  *
+ * Notifications: shows the ones the server pushes (deadlines, invitations, friend requests, cards) and opens
+ * the right page when one is tapped. In development it is registered as sw.js?push-only, which does that and
+ * nothing else, so it never caches the dev server's files.
+ *
  * A new version waits until the app asks it to take over (the "Reload" notice), so a page is never swapped
  * out from under someone mid-task.
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
+const PUSH_ONLY = new URL(self.location.href).searchParams.has('push-only');
 const SHELL = `hackcrew-shell-${VERSION}`;
 const STATIC = `hackcrew-static-${VERSION}`;
 const FONTS = `hackcrew-fonts-${VERSION}`;
@@ -22,6 +27,10 @@ const PRECACHE = [SHELL_URL, '/manifest.webmanifest', '/favicon.svg', '/icons/ic
 const STATIC_LIMIT = 120;
 
 self.addEventListener('install', (event) => {
+  if (PUSH_ONLY) {
+    self.skipWaiting();
+    return;
+  }
   event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(PRECACHE)));
 });
 
@@ -44,6 +53,7 @@ self.addEventListener('message', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (PUSH_ONLY) return;
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
@@ -53,8 +63,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.origin !== self.location.origin) return;
-  // Account data, sign-in redirects and calendar files always go to the server
-  if (url.pathname.startsWith('/api/')) return;
+  // Account data, sign-in redirects and calendar files always go to the server; so does the Android app
+  // download, which is large and must always be the latest build
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/download/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(networkFirstPage(request));
@@ -113,3 +124,46 @@ async function trim(cacheName, limit) {
   const keys = await cache.keys();
   await Promise.all(keys.slice(0, Math.max(0, keys.length - limit)).map((key) => cache.delete(key)));
 }
+
+// --- Notifications ---------------------------------------------------------------------------------------------
+
+self.addEventListener('push', (event) => {
+  let message = {};
+  try {
+    message = event.data ? event.data.json() : {};
+  } catch {
+    message = { title: 'Hackcrew', body: event.data ? event.data.text() : '' };
+  }
+  const title = message.title || 'Hackcrew';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: message.body || '',
+      icon: '/icons/icon-192.png',
+      // The small monochrome icon Android shows in the status bar
+      badge: '/icons/badge-96.png',
+      tag: message.tag || undefined,
+      // A replaced notification (same tag) still buzzes, since it is news
+      renotify: Boolean(message.tag),
+      data: { url: message.url || '/dashboard' },
+    })
+  );
+});
+
+// Tapping a notification opens its page, in an open Hackcrew window when there is one
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || '/dashboard', self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      if (open) {
+        await open.focus();
+        // Let the page move there itself (no reload); navigate() is the fallback
+        open.postMessage({ type: 'OPEN_URL', url: target });
+        return;
+      }
+      await self.clients.openWindow(target);
+    })()
+  );
+});

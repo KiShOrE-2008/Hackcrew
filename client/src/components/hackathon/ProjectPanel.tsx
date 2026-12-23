@@ -45,7 +45,7 @@ export const ProjectPanel: React.FC<Props> = ({ hackathon, onToast }) => {
               <Link to={`/projects/${p.id}`} className="group block rounded-xl border border-rule px-3 py-3 hover:border-rule-strong">
                 <div className="flex items-start justify-between gap-2">
                   <span className="font-medium text-sm group-hover:text-accent">{p.title}</span>
-                  <span className={`text-[11px] font-medium rounded px-1.5 py-0.5 shrink-0 ${PROJECT_STATUS_META[p.status].badge}`}>
+                  <span className={`text-xs font-medium rounded px-1.5 py-0.5 shrink-0 ${PROJECT_STATUS_META[p.status].badge}`}>
                     {PROJECT_STATUS_META[p.status].label}
                   </span>
                 </div>

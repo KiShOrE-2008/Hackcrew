@@ -1,8 +1,65 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { ArrowLeft, LogIn, RotateCw } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bug,
+  Check,
+  Copy,
+  Hourglass,
+  KeyRound,
+  Lock,
+  LogIn,
+  RotateCw,
+  SearchX,
+  ServerCrash,
+  Sparkles,
+  TriangleAlert,
+  WifiOff,
+  type LucideIcon,
+} from 'lucide-react';
 import { Wordmark } from './Navbar';
 import { ERROR_CODE, ERROR_COPY, errorKindOf, type ErrorKind } from '@/lib/errors';
+import { ApiError } from '@/lib/api';
+
+// The picture for each kind: the app's bars knocked out of line, with a badge saying what went wrong
+const KIND_ICON: Record<ErrorKind, { icon: LucideIcon; tone: string }> = {
+  'not-found': { icon: SearchX, tone: 'bg-sunken text-ink-2' },
+  forbidden: { icon: Lock, tone: 'bg-warn-soft text-warn' },
+  session: { icon: KeyRound, tone: 'bg-accent-soft text-accent' },
+  offline: { icon: WifiOff, tone: 'bg-sunken text-ink-2' },
+  unavailable: { icon: ServerCrash, tone: 'bg-warn-soft text-warn' },
+  'rate-limited': { icon: Hourglass, tone: 'bg-accent-soft text-accent' },
+  server: { icon: TriangleAlert, tone: 'bg-danger-soft text-danger' },
+  update: { icon: Sparkles, tone: 'bg-ok-soft text-ok' },
+  crash: { icon: Bug, tone: 'bg-danger-soft text-danger' },
+};
+
+/** Seconds the server asked us to wait (429 answers carry retryAfter), counting down to zero */
+function useCountdown(error: unknown) {
+  const initial = error instanceof ApiError && typeof error.data.retryAfter === 'number' ? error.data.retryAfter : null;
+  const [left, setLeft] = useState(initial);
+  useEffect(() => {
+    if (left === null || left <= 0) return;
+    const timer = setTimeout(() => setLeft(left - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [left]);
+  return left;
+}
+
+const formatWait = (s: number) => (s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s}s`);
+
+/** What to paste when telling someone about the problem: no personal data, just what and where */
+function errorReport(kind: ErrorKind, error: unknown) {
+  return [
+    `Hackcrew error: ${ERROR_CODE[kind]} (${kind})`,
+    error instanceof Error ? `Message: ${error.message}` : null,
+    `Page: ${window.location.pathname}`,
+    `Time: ${new Date().toISOString()}`,
+    `Browser: ${navigator.userAgent}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 interface Props {
   // Either the kind, or the error to work it out from
@@ -20,7 +77,19 @@ interface Props {
 
 const RETRYABLE: ErrorKind[] = ['offline', 'unavailable', 'rate-limited', 'server'];
 
-/** The timeline bars, knocked out of line: the app's motif in a broken state */
+/** The timeline bars knocked out of line (the app's motif in a broken state), with the kind's badge */
+function ErrorPicture({ kind }: { kind: ErrorKind }) {
+  const { icon: Icon, tone } = KIND_ICON[kind];
+  return (
+    <div className="relative mx-auto w-fit">
+      <BrokenBars kind={kind} />
+      <span className={`animate-pop-in absolute -right-4 -bottom-2 grid place-items-center w-10 h-10 rounded-full ring-4 ring-paper ${tone}`}>
+        <Icon className="w-5 h-5" aria-hidden="true" />
+      </span>
+    </div>
+  );
+}
+
 function BrokenBars({ kind }: { kind: ErrorKind }) {
   const tone = kind === 'not-found' || kind === 'forbidden' ? 'fill-ink-3' : 'fill-danger';
   return (
@@ -67,12 +136,35 @@ export const ErrorScreen: React.FC<Props> = ({
   const here = typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/dashboard';
   const canGoBack = typeof window !== 'undefined' && window.history.length > 1;
   const details = kind === 'crash' && error instanceof Error ? error : null;
-  // The server says how long to wait ("Try again in 4 minutes")
-  const waitMessage = kind === 'rate-limited' && error instanceof Error ? error.message : undefined;
+  // Too many requests: count down the wait the server asked for, then try again by itself
+  const wait = useCountdown(kind === 'rate-limited' ? error : null);
+  useEffect(() => {
+    if (wait === 0) retry();
+    // retry is recreated every render; only the countdown reaching zero should trigger it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wait]);
+  const waitMessage =
+    kind === 'rate-limited' && wait !== null
+      ? wait > 0
+        ? `You did that a lot in a short time. This page tries again by itself in ${formatWait(wait)}.`
+        : 'Trying again…'
+      : kind === 'rate-limited' && error instanceof Error
+        ? error.message
+        : undefined;
+  const [copied, setCopied] = useState(false);
+  const copyReport = async () => {
+    try {
+      await navigator.clipboard.writeText(errorReport(kind, error));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked: the details are still shown below for crashes
+    }
+  };
 
   const body = (
     <div className="w-full max-w-lg mx-auto text-center py-12 sm:py-16 animate-rise">
-      <BrokenBars kind={kind} />
+      <ErrorPicture kind={kind} />
       <p className="mt-6 font-display text-5xl sm:text-6xl font-semibold tracking-tight text-ink-3 tabular-nums">
         {ERROR_CODE[kind]}
       </p>
@@ -104,6 +196,13 @@ export const ErrorScreen: React.FC<Props> = ({
         )}
       </div>
 
+      {(kind === 'crash' || kind === 'server' || kind === 'unavailable') && (
+        <button type="button" onClick={copyReport} className="tap mt-4 inline-flex items-center gap-1.5 text-sm text-ink-3 hover:text-ink">
+          {copied ? <Check className="w-4 h-4 text-ok" /> : <Copy className="w-4 h-4" />}
+          {copied ? 'Copied. Paste it when you tell the team.' : 'Copy error details for a bug report'}
+        </button>
+      )}
+
       {kind === 'offline' && (
         <p className="mt-6 text-xs text-ink-3" role="status">
           Waiting for your connection…
@@ -115,7 +214,7 @@ export const ErrorScreen: React.FC<Props> = ({
           <summary className="cursor-pointer text-ink-2 font-medium">Technical details</summary>
           <p className="mt-2 font-mono text-xs text-ink break-words">{details.message}</p>
           {import.meta.env.DEV && details.stack && (
-            <pre className="mt-2 text-[11px] text-ink-3 overflow-x-auto whitespace-pre-wrap">{details.stack}</pre>
+            <pre className="mt-2 text-xs text-ink-3 overflow-x-auto whitespace-pre-wrap">{details.stack}</pre>
           )}
         </details>
       )}
@@ -125,8 +224,8 @@ export const ErrorScreen: React.FC<Props> = ({
   if (variant === 'inline') return <main className="px-4 sm:px-6">{body}</main>;
 
   return (
-    <div className="min-h-screen bg-paper flex flex-col px-4 sm:px-10 py-6 sm:py-8">
-      <Link to="/dashboard" className="self-start rounded-md">
+    <div className="min-h-dvh bg-paper flex flex-col px-4 sm:px-10 py-6 sm:py-8">
+      <Link to="/" className="tap-area self-start rounded-md" aria-label="Hackcrew home">
         <Wordmark />
       </Link>
       <main className="flex-1 flex items-center">{body}</main>

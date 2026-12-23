@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Flag, GitPullRequest, Plus } from 'lucide-react';
 import { BoardColumn, ProjectTask, ProjectView } from '@/lib/types';
 import { BOARD_COLUMNS, TASK_PRIORITY_META, byBoardOrder, dueLabel, isCardOverdue } from '@/lib/project';
@@ -54,14 +54,14 @@ function TaskCard({
         {(milestone || task.dueDate || assignee || task.pullRequest) && (
           <span className="mt-2 flex flex-wrap items-center gap-1.5 pl-4">
             {milestone && (
-              <span className="inline-flex items-center gap-1 text-[11px] text-ink-2 bg-sunken rounded px-1.5 py-0.5 max-w-[10rem]">
+              <span className="inline-flex items-center gap-1 text-xs text-ink-2 bg-sunken rounded px-1.5 py-0.5 max-w-[10rem]">
                 <Flag className="w-3 h-3 shrink-0" aria-hidden="true" />
                 <span className="truncate">{milestone.title}</span>
               </span>
             )}
             {task.pullRequest && (
               <span
-                className={`inline-flex items-center gap-0.5 text-[11px] rounded px-1.5 py-0.5 tabular-nums ${
+                className={`inline-flex items-center gap-0.5 text-xs rounded px-1.5 py-0.5 tabular-nums ${
                   pull?.state === 'merged' ? 'bg-accent-soft text-accent' : 'bg-sunken text-ink-2'
                 }`}
                 title={pull ? `#${pull.number} ${pull.title} (${pull.state})` : `Pull request #${task.pullRequest}`}
@@ -71,7 +71,7 @@ function TaskCard({
             )}
             {task.dueDate && !done && (
               <span
-                className={`text-[11px] rounded px-1.5 py-0.5 tabular-nums ${
+                className={`text-xs rounded px-1.5 py-0.5 tabular-nums ${
                   overdue ? 'bg-danger-soft text-danger font-medium' : 'bg-sunken text-ink-2'
                 }`}
               >
@@ -82,7 +82,7 @@ function TaskCard({
             {assignee && (
               <span
                 title={`Assigned to ${assignee.name}`}
-                className="w-6 h-6 rounded-full bg-accent-soft text-accent text-[10px] font-semibold flex items-center justify-center"
+                className="w-6 h-6 rounded-full bg-accent-soft text-accent text-xs font-semibold flex items-center justify-center"
               >
                 {getInitials(assignee.name)}
                 <span className="sr-only">, assigned to {assignee.name}</span>
@@ -148,6 +148,28 @@ export const ProjectBoard: React.FC<Props> = ({ project, currentUserId, now, onM
   const [milestone, setMilestone] = useState('all');
   const [query, setQuery] = useState('');
   const [dragOver, setDragOver] = useState<BoardColumn | null>(null);
+  // Phones show one column at a time; the tabs above jump between them and follow swipes
+  const scroller = useRef<HTMLDivElement>(null);
+  const [shownColumn, setShownColumn] = useState<BoardColumn>(BOARD_COLUMNS[0].id);
+
+  const showColumn = (id: BoardColumn) => {
+    const column = scroller.current?.querySelector<HTMLElement>(`[data-column="${id}"]`);
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    column?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', inline: 'start', block: 'nearest' });
+    setShownColumn(id);
+  };
+
+  const followScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const left = el.getBoundingClientRect().left;
+    const columns = [...el.querySelectorAll<HTMLElement>('[data-column]')];
+    const nearest = columns.reduce((best, c) =>
+      Math.abs(c.getBoundingClientRect().left - left) < Math.abs(best.getBoundingClientRect().left - left) ? c : best
+    );
+    const id = nearest.dataset.column as BoardColumn;
+    if (id !== shownColumn) setShownColumn(id);
+  };
 
   const matches = (t: ProjectTask) =>
     (assignee === 'all' ||
@@ -158,6 +180,7 @@ export const ProjectBoard: React.FC<Props> = ({ project, currentUserId, now, onM
     (!query.trim() || `${t.title} ${t.notes}`.toLowerCase().includes(query.trim().toLowerCase()));
   const visible = project.tasks.filter(matches);
   const filtering = visible.length !== project.tasks.length;
+  const columnCount = (id: BoardColumn) => visible.filter((t) => t.column === id).length;
 
   return (
     <section aria-labelledby="board-heading">
@@ -221,15 +244,37 @@ export const ProjectBoard: React.FC<Props> = ({ project, currentUserId, now, onM
         </div>
       </div>
 
-      {/* relative: screen-reader labels inside cards are absolutely positioned and must stay inside the scroll area */}
-      <div className="relative mt-4 -mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto pb-2">
-        <div className="grid grid-flow-col auto-cols-[minmax(15rem,1fr)] gap-3 min-w-max lg:min-w-0">
+      <div className="sm:hidden mt-4 -mx-4 px-4 flex gap-1 overflow-x-auto" role="group" aria-label="Board columns">
+        {BOARD_COLUMNS.map((col) => (
+          <button
+            key={col.id}
+            type="button"
+            onClick={() => showColumn(col.id)}
+            aria-current={shownColumn === col.id ? 'true' : undefined}
+            className={`tap px-3 h-8 rounded-lg text-sm whitespace-nowrap transition-colors cursor-pointer ${
+              shownColumn === col.id ? 'bg-ink text-paper font-medium' : 'text-ink-2 hover:bg-sunken'
+            }`}
+          >
+            {col.label} <span className="tabular-nums opacity-70">{columnCount(col.id)}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* relative: screen-reader labels inside cards are absolutely positioned and must stay inside the scroll area.
+          Phones: one column fills the screen (the next one peeks in) and swipes snap to a column */}
+      <div
+        ref={scroller}
+        onScroll={followScroll}
+        className="relative mt-3 sm:mt-4 -mx-4 px-4 scroll-px-4 sm:mx-0 sm:px-0 overflow-x-auto pb-2 snap-x snap-mandatory sm:snap-none"
+      >
+        <div className="grid grid-flow-col auto-cols-[calc(100vw-3.5rem)] sm:auto-cols-[minmax(15rem,1fr)] gap-3 min-w-max lg:min-w-0">
           {BOARD_COLUMNS.map((col) => {
             const cards = visible.filter((t) => t.column === col.id).sort(byBoardOrder);
             const total = project.tasks.filter((t) => t.column === col.id).length;
             return (
               <div
                 key={col.id}
+                data-column={col.id}
                 onDragOver={(e) => {
                   e.preventDefault();
                   e.dataTransfer.dropEffect = 'move';
@@ -245,7 +290,7 @@ export const ProjectBoard: React.FC<Props> = ({ project, currentUserId, now, onM
                   const task = project.tasks.find((t) => t.id === id);
                   if (task && task.column !== col.id) onMove(id, col.id);
                 }}
-                className={`rounded-2xl border p-2.5 flex flex-col gap-2 min-h-48 transition-colors ${
+                className={`snap-start rounded-2xl border p-2.5 flex flex-col gap-2 min-h-48 transition-colors ${
                   dragOver === col.id ? 'bg-accent-soft border-accent' : 'bg-sunken border-transparent'
                 }`}
               >

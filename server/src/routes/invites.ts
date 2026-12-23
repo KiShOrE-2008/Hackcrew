@@ -3,6 +3,7 @@ import { ObjectId } from 'mongodb';
 import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { hashToken } from '../tokens.js';
+import { notify } from '../push.js';
 import type { HackathonDoc, InviteDoc, UserDoc } from '../models.js';
 import type { TeamInvite } from '../../../client/src/lib/types.js';
 
@@ -12,7 +13,7 @@ const INVALID = 'This invite link is invalid or has expired. Ask your teammate t
 const GONE = 'This invite is no longer available. It may have expired or been withdrawn.';
 const DEMO = 'Demo accounts cannot join teams. Create an account to accept the invite.';
 
-async function findInvite(token: string) {
+export async function findInvite(token: string) {
   const { invites, hackathons, users } = await collections();
   const invite = await invites.findOne({
     tokenHash: hashToken(token),
@@ -50,6 +51,15 @@ async function joinTeam(invite: InviteDoc, hackathon: HackathonDoc, user: UserDo
     );
   }
   await invites.deleteOne({ _id: invite._id });
+  if (!alreadyIn) {
+    // Everyone already on the team hears that someone joined
+    await notify([hackathon.ownerId, ...hackathon.memberIds].filter((id) => !id.equals(user._id)), {
+      topic: 'invites',
+      title: `${user.name} joined ${hackathon.teamName || 'your team'}`,
+      body: `They are on the team for ${hackathon.title} now.`,
+      url: `/dashboard/hackathons/${hackathon._id.toHexString()}`,
+    });
+  }
   return { hackathonId: hackathon._id.toHexString(), alreadyMember: alreadyIn };
 }
 

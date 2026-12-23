@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { AppNotification, NotificationKind } from '@/lib/types';
 import { api } from '@/lib/api';
-import { X, AlertTriangle, Users, CalendarClock, Send } from 'lucide-react';
+import { X, AlertTriangle, Users, CalendarClock, Send, BellRing } from 'lucide-react';
+import { pushState } from '@/lib/push';
 
 interface NotificationDrawerProps {
   isOpen: boolean;
@@ -43,6 +44,13 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   canEmail,
 }) => {
   const [emailState, setEmailState] = useState<Record<string, string>>({});
+  // Only offered where turning them on can work (not blocked, supported, set up on the server)
+  const [offerPush, setOfferPush] = useState(false);
+  useEffect(() => {
+    pushState()
+      .then((state) => setOfferPush(state === 'off'))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -95,6 +103,19 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
+          {offerPush && (
+            <Link
+              to="/profile?section=notifications"
+              onClick={onClose}
+              className="flex items-center gap-3 rounded-xl bg-accent-soft px-4 py-3 text-sm text-ink hover:brightness-105"
+            >
+              <BellRing className="w-5 h-5 text-accent shrink-0" />
+              <span>
+                <span className="block font-medium">Get these on this device</span>
+                <span className="block text-ink-2">Turn on notifications to hear about deadlines and invitations even when Hackcrew is closed.</span>
+              </span>
+            </Link>
+          )}
           {groups.length === 0 && (
             <p className="text-sm text-ink-2 text-center py-12">
               You are all caught up. Upcoming deadlines, your tasks and cards that are due, milestones, teammates

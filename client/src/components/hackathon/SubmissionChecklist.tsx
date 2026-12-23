@@ -41,7 +41,7 @@ export const SubmissionChecklist: React.FC<Props> = ({ links, onSave }) => {
               <li key={f.key} className="flex items-center justify-between gap-4 py-2.5">
                 <span className="flex items-center gap-2 text-ink">
                   <span
-                    className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                    className={`tap-area w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
                       links[f.key] ? 'bg-ok text-white' : 'border border-dashed border-rule-strong'
                     }`}
                     aria-hidden="true"

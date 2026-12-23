@@ -67,7 +67,7 @@ function BarList({ rows, total }: { rows: [string, number][]; total: number }) {
 }
 
 export default function StatsPage() {
-  const [list, setList] = useState<HackathonView[] | null>(null);
+  const [list, setList] = useState<HackathonView[] | null>(() => api.cached.hackathons() ?? null);
   const [error, setError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [now] = useState(() => new Date());
@@ -92,9 +92,9 @@ export default function StatsPage() {
   );
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="min-h-dvh bg-paper">
       <Navbar />
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      <main className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
         <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">Stats</h1>
         <p className="mt-2 text-ink-2 max-w-2xl">
           How your hackathons have gone so far. Results come from the Result section on each hackathon.

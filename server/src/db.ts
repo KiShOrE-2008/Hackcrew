@@ -2,6 +2,7 @@ import { MongoClient, MongoNetworkError, MongoServerSelectionError, Db } from 'm
 import type { FriendshipDoc, HackathonDoc, InviteDoc, ProjectDoc, UserDoc } from './models.js';
 import type { TokenDoc } from './tokens.js';
 import type { RateLimitDoc } from './rate-limit.js';
+import type { PushDeviceDoc } from './push.js';
 import { env } from './env.js';
 
 // One client for the whole process
@@ -49,6 +50,8 @@ async function ensureIndexes(db: Db) {
     db.collection<ProjectDoc>('projects').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     // Rate limit counters are removed once their window has ended
     db.collection<RateLimitDoc>('rate_limits').createIndex({ resetAt: 1 }, { expireAfterSeconds: 0 }),
+    db.collection<PushDeviceDoc>('push_devices').createIndex({ key: 1 }, { unique: true }),
+    db.collection<PushDeviceDoc>('push_devices').createIndex({ userId: 1 }),
   ]);
 }
 
@@ -82,5 +85,6 @@ export async function collections() {
     friendships: db.collection<FriendshipDoc>('friendships'),
     projects: db.collection<ProjectDoc>('projects'),
     rateLimits: db.collection<RateLimitDoc>('rate_limits'),
+    pushDevices: db.collection<PushDeviceDoc>('push_devices'),
   };
 }

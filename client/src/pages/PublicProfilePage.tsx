@@ -57,7 +57,7 @@ export default function PublicProfilePage() {
 
   if (missing) {
     return (
-      <div className="min-h-screen bg-paper">
+      <div className="min-h-dvh bg-paper">
         {header}
         <main className="max-w-xl mx-auto px-6 py-20 text-center">
           <h1 className="font-display text-2xl font-semibold">Profile not available</h1>
@@ -69,7 +69,7 @@ export default function PublicProfilePage() {
 
   if (loadError !== null) {
     return (
-      <div className="min-h-screen bg-paper">
+      <div className="min-h-dvh bg-paper">
         {header}
         <ErrorScreen
           variant="inline"
@@ -86,7 +86,7 @@ export default function PublicProfilePage() {
 
   if (!profile) {
     return (
-      <div className="min-h-screen bg-paper">
+      <div className="min-h-dvh bg-paper">
         {header}
         <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
           <PageSkeleton layout="profile" label="Loading profile" />
@@ -101,7 +101,7 @@ export default function PublicProfilePage() {
   const firstName = profile.name.split(' ')[0];
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="min-h-dvh bg-paper">
       {header}
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
         <div className="flex items-center gap-4">

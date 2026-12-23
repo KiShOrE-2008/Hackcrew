@@ -104,13 +104,21 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    /*
+     * Large screens get the same design, bigger: everything is sized in rem, so text, spacing and the
+     * maximum page width all grow together. The browser's own size (usually 16px) up to 1440px wide, then a
+     * little more with every pixel of width, reaching 125% at 2560px and stopping there.
+     * Breakpoints are unaffected: media queries always measure rem in the browser's own size
+     */
+    font-size: clamp(1rem, 0.3571vw + 0.6786rem, 1.25rem);
   }
 
   body {
     background: var(--paper);
     color: var(--ink);
     font-family: var(--font-sans);
-    font-size: 15px;
+    /* rem, so text follows the size people pick in their browser or phone settings */
+    font-size: 0.9375rem;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
@@ -238,6 +246,93 @@
     background: var(--sunken);
     color: var(--ink);
   }
+
+  /* Fingers need bigger targets than a mouse pointer: about 44px, the size Apple and Google recommend.
+     min-width/min-height, so this also grows icon buttons and chips (.tap) that set a smaller size inline */
+  @media (pointer: coarse) {
+    .btn,
+    .field,
+    .tap {
+      min-height: 2.75rem;
+    }
+
+    .icon-btn {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
+
+    /* Small round toggles keep their look but answer to a tap around them */
+    .tap-area {
+      position: relative;
+    }
+
+    .tap-area::after {
+      content: '';
+      position: absolute;
+      inset: -0.625rem;
+    }
+  }
+}
+
+/*
+ * Scrollbars in the app's colours: thin, rounded, a little brighter when hovered, and following light and dark.
+ * Chrome, Edge, Brave and Safari use the ::-webkit-scrollbar parts (setting the standard properties as well would
+ * switch those off); Firefox only understands the standard ones. Phones keep their own auto-hiding bars
+ */
+:root {
+  --scrollbar: color-mix(in srgb, var(--ink-3) 45%, transparent);
+  --scrollbar-hover: color-mix(in srgb, var(--ink-3) 85%, transparent);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar) transparent;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+/* Boxes inside the page that scroll (the board, the heatmap, drawers) get a slimmer bar than the page */
+* ::-webkit-scrollbar {
+  width: 10px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  min-height: 40px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--ink-3);
+}
+
+/*
+ * Phones and tablets: iPhone Safari zooms the whole page in when a text field under 16px gets focus, and
+ * does not zoom back out. Outside the layers on purpose, so it also wins over text-sm on individual fields
+ */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']),
+  select,
+  textarea {
+    font-size: max(1rem, 16px);
+  }
 }
 
 @keyframes rise {
@@ -359,5 +454,241 @@
 
   .animate-spin {
     animation-duration: 2.4s;
+  }
+}
+
+/*
+ * Home page (/). Sections fade up as they scroll into view ([data-reveal] gets .is-visible), and each feature
+ * preview loops a short scene while it is on screen. With reduced motion everything is shown in its final state.
+ */
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+[data-reveal].is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Scenes only play while their section is visible */
+.scene * {
+  animation-play-state: paused;
+}
+
+.is-visible .scene *,
+.is-visible.scene * {
+  animation-play-state: running;
+}
+
+/* The highlighter stroke behind a word in the headline */
+/* Full yellow under dark text; on the dark theme a softer stroke, so the light text stays readable */
+.marker {
+  --marker: var(--highlight);
+  --marker-height: 0.42em;
+  --marker-y: 88%;
+  background: linear-gradient(var(--marker), var(--marker)) no-repeat 0 var(--marker-y) / 0% var(--marker-height);
+  animation: marker-draw 0.9s 0.5s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+/* On dark paper a faded wash turns muddy, so draw a thin full-strength stroke under the words instead */
+@media (prefers-color-scheme: dark) {
+  .marker {
+    --marker-height: 0.09em;
+    --marker-y: 96%;
+  }
+}
+
+@keyframes marker-draw {
+  to {
+    background-size: 100% var(--marker-height);
+  }
+}
+
+/* Hero schedule: the "today" line slides to its place */
+@keyframes today-sweep {
+  from {
+    left: 0%;
+    opacity: 0;
+  }
+  to {
+    left: var(--today, 58%);
+    opacity: 1;
+  }
+}
+
+.animate-today {
+  animation: today-sweep 1.3s 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Error screens: the badge pops in after the page appears */
+.animate-pop-in {
+  animation: pop 0.5s 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* scale only: position and rotation stay on the element's own translate/rotate */
+@keyframes pop {
+  0% {
+    scale: 0;
+  }
+  70% {
+    scale: 1.3;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+.animate-pop {
+  animation: pop 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Floating notes on the hero card's corners: slide in once and stay put */
+@keyframes float-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-float {
+  animation: float-in 0.7s var(--float-delay, 1s) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Board scene: one card travels To do → In progress → Done, then starts over */
+@keyframes card-travel {
+  0%,
+  18% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  30%,
+  52% {
+    transform: translateX(calc(100% + 0.5rem));
+    opacity: 1;
+  }
+  64%,
+  90% {
+    transform: translateX(calc(200% + 1rem));
+    opacity: 1;
+  }
+  /* Fade out at Done, come back in To do */
+  95% {
+    transform: translateX(calc(200% + 1rem));
+    opacity: 0;
+  }
+  96% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-card-travel {
+  animation: card-travel 7s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+/* The pull request chip on that card turns "merged" when it reaches Done */
+@keyframes pr-merge {
+  0%,
+  60% {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  66%,
+  92% {
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+  100% {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+}
+
+.animate-pr-merge {
+  animation: pr-merge 7s linear infinite;
+}
+
+/* A step in a looping sequence: hidden, shown for its slot, hidden again (slot set with --at / --until) */
+@keyframes step-show {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  8%,
+  86% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+.animate-step {
+  animation: step-show 8s var(--at, 0s) cubic-bezier(0.16, 1, 0.3, 1) infinite both;
+}
+
+/* Heatmap scene: squares light up one after another */
+@keyframes heat-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-heat {
+  animation: heat-in 0.35s var(--at, 0s) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* How it works: the line between the steps draws itself */
+.animate-draw {
+  transform-origin: left center;
+  animation: grow-x 1.4s 0.3s cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .marker {
+    animation: none;
+    background-size: 100% var(--marker-height);
+  }
+
+  .animate-today,
+  .animate-pop,
+  .animate-pop-in,
+  .animate-float,
+  .animate-card-travel,
+  .animate-pr-merge,
+  .animate-step,
+  .animate-heat,
+  .animate-draw {
+    animation: none;
+  }
+
+  .animate-today {
+    left: var(--today, 58%);
   }
 }

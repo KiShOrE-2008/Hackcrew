@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tints the notification icon and name, Hackcrew's accent blue -->
+    <color name="notification_accent">#2B44C9</color>
+</resources>

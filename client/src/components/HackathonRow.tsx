@@ -35,7 +35,7 @@ export const HackathonRow: React.FC<HackathonRowProps> = ({ hackathon: h, onEdit
           </Link>
           {h.priority === 'high' && <span className="sr-only">(high priority)</span>}
           {h.role === 'member' && (
-            <span className="text-[11px] font-medium text-accent bg-accent-soft rounded px-1.5 py-0.5 shrink-0">
+            <span className="text-xs font-medium text-accent bg-accent-soft rounded px-1.5 py-0.5 shrink-0">
               Shared
             </span>
           )}

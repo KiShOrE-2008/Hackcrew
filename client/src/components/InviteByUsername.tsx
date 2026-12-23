@@ -108,13 +108,13 @@ export const InviteByUsername: React.FC<Props> = ({ id, excludeIds, currentUserI
                 onClick={() => setValue(p.username)}
                 className="w-full flex items-center gap-2 text-left rounded-lg px-1.5 py-1 hover:bg-sunken cursor-pointer"
               >
-                <span className="w-6 h-6 rounded-full bg-sunken text-ink-2 text-[10px] font-semibold flex items-center justify-center shrink-0">
+                <span className="w-6 h-6 rounded-full bg-sunken text-ink-2 text-xs font-semibold flex items-center justify-center shrink-0">
                   {getInitials(p.name)}
                 </span>
                 <span className="min-w-0 flex-1 text-sm truncate">
                   {p.name} <span className="text-ink-3">@{p.username}</span>
                 </span>
-                <span className={`text-[11px] shrink-0 ${friendIds.has(p.userId) ? 'text-ok' : 'text-ink-3'}`}>
+                <span className={`text-xs shrink-0 ${friendIds.has(p.userId) ? 'text-ok' : 'text-ink-3'}`}>
                   {friendIds.has(p.userId) ? 'Friend' : 'Not a friend yet'}
                 </span>
               </button>

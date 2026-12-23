@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { ArrowLeft, Check, KeyRound, LogOut, Trash2 } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Copy, ExternalLink, Globe, KeyRound, Link2, LogOut, Trash2, UserRound, type LucideIcon } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { ErrorScreen } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
 import { ToastContainer } from '@/components/ToastContainer';
-import { ProfileShowcase } from '@/components/ProfileShowcase';
+import { ProfileShowcase, type ShowcaseSection } from '@/components/ProfileShowcase';
+import { ProfileLinks } from '@/components/ProfileLinks';
+import { NotificationSettings } from '@/components/NotificationSettings';
+import { AndroidDownload } from '@/components/AndroidDownload';
 import { api, type CurrentUser } from '@/lib/api';
 import { isNativeApp } from '@/lib/pwa';
-import { ToastMessage } from '@/lib/types';
+import { ProfileSettings, ToastMessage } from '@/lib/types';
 import { cleanUsernameInput, formatDate, generateId, getInitials } from '@/lib/utils';
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : 'Please try again.');
@@ -34,6 +37,125 @@ function GoogleLogo() {
   );
 }
 
+type Section = 'overview' | 'links' | 'public' | 'notifications' | 'account' | 'danger';
+
+const SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
+  { id: 'overview', label: 'Overview', icon: UserRound },
+  { id: 'links', label: 'Links', icon: Link2 },
+  { id: 'public', label: 'Public profile', icon: Globe },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'account', label: 'Account and sign-in', icon: KeyRound },
+  { id: 'danger', label: 'Delete account', icon: Trash2 },
+];
+
+// The parts of the profile showcase each section shows (none for the account sections)
+const SHOWCASE_PART: Record<Section, ShowcaseSection | null> = {
+  overview: 'activity',
+  links: 'links',
+  public: 'public',
+  notifications: null,
+  account: null,
+  danger: null,
+};
+
+const isSection = (v: string | null): v is Section => SECTIONS.some((s) => s.id === v);
+
+/** The left column: who you are, your public profile at a glance, a few numbers and your links */
+function ProfileCard({
+  user,
+  profile,
+  onToast,
+}: {
+  user: CurrentUser;
+  profile: ProfileSettings | null;
+  onToast: (title: string, message: string, type?: ToastMessage['type']) => void;
+}) {
+  const publicUrl = profile?.isPublic ? `${window.location.origin}/u/${profile.handle}` : '';
+  const stats = profile
+    ? [
+        { label: 'Hackathons', value: profile.hackathons.length },
+        { label: 'Wins', value: profile.hackathons.filter((h) => h.result.outcome === 'winner').length },
+        { label: 'Projects', value: profile.projects.length },
+      ]
+    : null;
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      onToast('Link copied', publicUrl);
+    } catch {
+      onToast('Copy this link', publicUrl, 'info');
+    }
+  };
+
+  return (
+    <section aria-label="Your profile" className="bg-surface border border-rule rounded-2xl p-5">
+      <div className="flex lg:flex-col items-center lg:items-start gap-4">
+        <span className="w-14 h-14 lg:w-16 lg:h-16 rounded-full bg-accent-soft text-accent text-lg lg:text-xl font-semibold flex items-center justify-center shrink-0">
+          {getInitials(user.name)}
+        </span>
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl lg:text-[1.625rem] font-semibold tracking-tight truncate">{user.name}</h1>
+          <p className="text-sm text-ink-2 truncate">
+            {user.username && <span className="text-ink">@{user.username}</span>}
+            {user.username && ' · '}
+            {user.isDemo ? 'demo account' : user.email}
+          </p>
+        </div>
+      </div>
+
+      {profile?.bio && <p className="mt-4 text-sm text-ink-2 leading-relaxed">{profile.bio}</p>}
+
+      {stats ? (
+        <dl className="mt-5 grid grid-cols-3 gap-2 text-center">
+          {stats.map((st) => (
+            <div key={st.label} className="rounded-xl bg-sunken px-2 py-2.5">
+              <dt className="text-xs text-ink-3">{st.label}</dt>
+              <dd className="mt-0.5 font-display text-xl font-semibold tabular-nums">{st.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <div className="mt-5 grid grid-cols-3 gap-2" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="skeleton h-[3.75rem] rounded-xl" />
+          ))}
+        </div>
+      )}
+
+      {profile && (
+        <div className="mt-5 pt-4 border-t border-rule">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm text-ink-2">Public profile</span>
+            <span className={`text-xs font-semibold rounded-full px-2 py-0.5 ${profile.isPublic ? 'bg-ok-soft text-ok' : 'bg-sunken text-ink-3'}`}>
+              {profile.isPublic ? 'Public' : 'Private'}
+            </span>
+          </div>
+          {profile.isPublic && (
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={copyLink} className="btn btn-secondary flex-1 text-sm">
+                <Copy className="w-4 h-4" />
+                Copy link
+              </button>
+              <Link to={`/u/${profile.handle}`} className="btn btn-secondary flex-1 text-sm">
+                <ExternalLink className="w-4 h-4" />
+                View
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+
+      {profile && Object.keys(profile.links).length > 0 && (
+        <div className="mt-4">
+          <ProfileLinks links={profile.links} />
+        </div>
+      )}
+
+    </section>
+  );
+}
+
 export default function ProfilePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -42,6 +164,24 @@ export default function ProfilePage() {
     const code = searchParams.get('error');
     return code ? { ok: false, text: GOOGLE_LINK_ERRORS[code] ?? 'Connecting Google failed. Try again.' } : null;
   });
+  // ?section= keeps the chosen section on reload and in links; Google's round trip lands on the account section
+  const requested = searchParams.get('section');
+  const section: Section = isSection(requested)
+    ? requested
+    : searchParams.get('google') || searchParams.get('error')
+      ? 'account'
+      : 'overview';
+  const showSection = (id: Section) =>
+    setSearchParams(
+      (params) => {
+        params.set('section', id);
+        params.delete('google');
+        params.delete('error');
+        return params;
+      },
+      { replace: true }
+    );
+  const [profile, setProfile] = useState<ProfileSettings | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -145,7 +285,7 @@ export default function ProfilePage() {
     if (!confirm('Sign out of Hackcrew on every device, including this one?')) return;
     try {
       await api.logoutAll();
-      navigate('/login');
+      navigate('/login', { replace: true });
     } catch (err) {
       addToast('Could not sign out everywhere', errorMessage(err), 'alert');
     }
@@ -157,7 +297,7 @@ export default function ProfilePage() {
     setDeleting(true);
     try {
       await api.deleteAccount(confirmText, user?.hasPassword ? deletePassword : undefined);
-      navigate('/login');
+      navigate('/login', { replace: true });
     } catch (err) {
       setDeleteError(errorMessage(err));
       setDeleting(false);
@@ -166,7 +306,7 @@ export default function ProfilePage() {
 
   if (loadError !== null) {
     return (
-      <div className="min-h-screen bg-paper">
+      <div className="min-h-dvh bg-paper">
         <Navbar />
         <ErrorScreen
           variant="inline"
@@ -182,9 +322,9 @@ export default function ProfilePage() {
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-paper">
+      <div className="min-h-dvh bg-paper">
         <Navbar />
-        <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        <main className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
           <PageSkeleton layout="profile" label="Loading your profile" />
         </main>
       </div>
@@ -198,298 +338,343 @@ export default function ProfilePage() {
     (name.trim() !== user.name || username !== (user.username ?? ''));
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="min-h-dvh bg-paper">
       <Navbar />
 
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <Link to="/dashboard" className="inline-flex items-center gap-1.5 text-sm text-ink-2 hover:text-accent rounded">
           <ArrowLeft className="w-4 h-4" />
           All hackathons
         </Link>
 
-        <div className="mt-5 flex items-center gap-4">
-          <span className="w-14 h-14 rounded-full bg-accent-soft text-accent text-lg font-semibold flex items-center justify-center shrink-0">
-            {getInitials(user.name)}
-          </span>
-          <div className="min-w-0">
-            <h1 className="font-display text-3xl font-semibold tracking-tight truncate">{user.name}</h1>
-            <p className="text-ink-2 truncate">
-              {user.username && <span className="text-ink">@{user.username}</span>}
-              {user.username && ', '}
-              {user.isDemo ? 'demo account' : user.email}
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-8 space-y-6">
-          <ProfileShowcase onToast={addToast} />
-
-          {/* Details */}
-          <section aria-labelledby="details-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
-            <h2 id="details-heading" className="font-display text-lg font-semibold">
-              Details
-            </h2>
-            <form onSubmit={handleSaveName} className="mt-4 space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="profile-name" className="field-label">
-                    Name
-                  </label>
-                  <input
-                    id="profile-name"
-                    type="text"
-                    required
-                    maxLength={100}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="field"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="profile-username" className="field-label">
-                    Username
-                  </label>
-                  <div className="flex items-center rounded-lg border border-rule-strong bg-surface focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft">
-                    <span className="pl-3 text-sm text-ink-3">@</span>
-                    <input
-                      id="profile-username"
-                      type="text"
-                      required
-                      minLength={3}
-                      maxLength={30}
-                      autoComplete="username"
-                      value={username}
-                      onChange={(e) => setUsername(cleanUsernameInput(e.target.value))}
-                      className="flex-1 min-w-0 bg-transparent py-2 pl-1 pr-3 text-sm text-ink focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-              <p className="text-xs text-ink-3">
-                Your username is unique. You can sign in with it instead of your email, teammates see it on the team
-                list, and it is the address of your public profile.
-              </p>
-              <button type="submit" className="btn btn-primary" disabled={!nameChanged || savingName}>
-                {savingName ? 'Saving…' : 'Save changes'}
-              </button>
-            </form>
-            <dl className="mt-4 text-sm divide-y divide-rule border-t border-rule">
-              {!user.isDemo && (
-                <div className="flex justify-between gap-4 py-2.5">
-                  <dt className="text-ink-3">Email</dt>
-                  <dd className="text-ink text-right break-all">{user.email}</dd>
-                </div>
-              )}
-              <div className="flex justify-between gap-4 py-2.5">
-                <dt className="text-ink-3">Member since</dt>
-                <dd className="text-ink text-right">
-                  {new Date(user.createdAt).toLocaleDateString('en-US', { dateStyle: 'long' })}
-                </dd>
-              </div>
-              {user.isDemo && (
-                <div className="flex justify-between gap-4 py-2.5">
-                  <dt className="text-ink-3">Deleted automatically</dt>
-                  <dd className="text-ink text-right">{formatDate(user.expiresAt)}</dd>
-                </div>
-              )}
-            </dl>
-          </section>
-
-          {/* Sign-in */}
-          {!user.isDemo && (
-            <section aria-labelledby="signin-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
-              <h2 id="signin-heading" className="font-display text-lg font-semibold">
-                How you sign in
-              </h2>
-              <ul className="mt-3 text-sm divide-y divide-rule">
-                <li className="flex items-center justify-between gap-4 py-2.5">
-                  <span className="text-ink">Email address</span>
-                  <span className={user.emailVerified ? 'text-ok font-medium inline-flex items-center gap-1' : 'text-warn'}>
-                    {user.emailVerified ? (
-                      <>
-                        <Check className="w-4 h-4" /> Confirmed
-                      </>
-                    ) : (
-                      'Not confirmed yet (check your inbox)'
-                    )}
-                  </span>
-                </li>
-                <li className="flex items-center justify-between gap-4 py-2.5">
-                  <span className="text-ink">Email and password</span>
-                  <span className={user.hasPassword ? 'text-ok font-medium' : 'text-ink-3'}>
-                    {user.hasPassword ? 'On' : 'Not set up'}
-                  </span>
-                </li>
-                <li className="flex items-center justify-between gap-4 py-2.5">
-                  <span className="text-ink">Google</span>
-                  {user.hasGoogle ? (
-                    <span className="flex items-center gap-3">
-                      <span className="text-ok font-medium inline-flex items-center gap-1">
-                        <Check className="w-4 h-4" /> Connected
-                      </span>
-                      {user.hasPassword && (
-                        <button
-                          onClick={handleDisconnectGoogle}
-                          disabled={disconnecting}
-                          className="btn btn-ghost text-sm py-1"
-                        >
-                          {disconnecting ? 'Disconnecting…' : 'Disconnect'}
-                        </button>
-                      )}
-                    </span>
-                  ) : isNativeApp() ? (
-                    // Linking needs the website's session in the browser, which the app does not share
-                    <span className="text-xs text-ink-3 text-right max-w-[12rem]">
-                      Connect Google from the Hackcrew website, then use it in the app.
-                    </span>
-                  ) : (
-                    // A full-page navigation: the server sends the browser to Google and back to this page
-                    <a href="/api/auth/google?link=1" className="btn btn-secondary text-sm py-1.5">
-                      <GoogleLogo />
-                      Connect Google
-                    </a>
-                  )}
-                </li>
+        <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-6 lg:gap-8 lg:grid-cols-[20rem_minmax(0,1fr)] items-start">
+          {/* Left: who you are, at a glance, and the section menu. Stays in view while the right side scrolls */}
+          <aside className="min-w-0 space-y-4 lg:sticky lg:top-24">
+            <ProfileCard user={user} profile={profile} onToast={addToast} />
+            <nav aria-label="Profile sections" className="-mx-4 px-4 lg:mx-0 lg:px-0 overflow-x-auto">
+              <ul className="flex lg:flex-col gap-1 min-w-max lg:min-w-0">
+                {SECTIONS.map((s) => (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      onClick={() => showSection(s.id)}
+                      aria-current={section === s.id ? 'page' : undefined}
+                      className={`tap w-full inline-flex items-center gap-2.5 px-3 h-10 rounded-lg text-sm whitespace-nowrap transition-colors cursor-pointer ${
+                        section === s.id
+                          ? s.id === 'danger'
+                            ? 'bg-danger-soft text-danger font-medium'
+                            : 'bg-sunken text-ink font-medium'
+                          : s.id === 'danger'
+                            ? 'text-danger hover:bg-danger-soft'
+                            : 'text-ink-2 hover:text-ink hover:bg-sunken'
+                      }`}
+                    >
+                      <s.icon className="w-4 h-4 shrink-0" />
+                      {s.label}
+                    </button>
+                  </li>
+                ))}
               </ul>
-              {googleNotice && (
-                <p
-                  role={googleNotice.ok ? 'status' : 'alert'}
-                  className={`mt-2 px-4 py-3 rounded-lg text-sm ${
-                    googleNotice.ok ? 'bg-ok-soft text-ok' : 'bg-danger-soft text-danger'
-                  }`}
-                >
-                  {googleNotice.text}
-                </p>
-              )}
-              {!user.hasGoogle && (
-                <p className="mt-2 text-xs text-ink-3">
-                  Connect the Google account you use to sign in with one click. Your password keeps working too.
-                </p>
-              )}
+            </nav>
+          </aside>
 
-              {user.hasPassword && (
-                <form onSubmit={handleChangePassword} className="mt-5 pt-5 border-t border-rule space-y-3">
-                  <h3 className="text-sm font-semibold flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-ink-3" />
-                    Change password
-                  </h3>
-                  {passwordError && (
-                    <p role="alert" className="px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
-                      {passwordError}
+          {/* Right: the chosen section */}
+          <div className="min-w-0 space-y-6">
+            {/* Kept mounted for every section, so the profile loads once and feeds the card on the left */}
+            <ProfileShowcase section={SHOWCASE_PART[section]} onToast={addToast} onProfile={setProfile} />
+
+            {section === 'overview' && (
+              <>
+                {/* Details */}
+                <section aria-labelledby="details-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
+                  <h2 id="details-heading" className="font-display text-lg font-semibold">
+                    Details
+                  </h2>
+                  <form onSubmit={handleSaveName} className="mt-4 space-y-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="profile-name" className="field-label">
+                          Name
+                        </label>
+                        <input
+                          id="profile-name"
+                          type="text"
+                          required
+                          maxLength={100}
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          className="field"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="profile-username" className="field-label">
+                          Username
+                        </label>
+                        <div className="flex items-center rounded-lg border border-rule-strong bg-surface focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft">
+                          <span className="pl-3 text-sm text-ink-3">@</span>
+                          <input
+                            id="profile-username"
+                            type="text"
+                            required
+                            minLength={3}
+                            maxLength={30}
+                            autoComplete="username"
+                            value={username}
+                            onChange={(e) => setUsername(cleanUsernameInput(e.target.value))}
+                            className="tap flex-1 min-w-0 bg-transparent py-2 pl-1 pr-3 text-sm text-ink focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-xs text-ink-3">
+                      Your username is unique. You can sign in with it instead of your email, teammates see it on the team
+                      list, and it is the address of your public profile.
                     </p>
-                  )}
-                  <div className="grid gap-3 sm:grid-cols-2">
+                    <button type="submit" className="btn btn-primary" disabled={!nameChanged || savingName}>
+                      {savingName ? 'Saving…' : 'Save changes'}
+                    </button>
+                  </form>
+                  <dl className="mt-4 text-sm divide-y divide-rule border-t border-rule">
+                    {!user.isDemo && (
+                      <div className="flex justify-between gap-4 py-2.5">
+                        <dt className="text-ink-3">Email</dt>
+                        <dd className="text-ink text-right break-all">{user.email}</dd>
+                      </div>
+                    )}
+                    <div className="flex justify-between gap-4 py-2.5">
+                      <dt className="text-ink-3">Member since</dt>
+                      <dd className="text-ink text-right">
+                        {new Date(user.createdAt).toLocaleDateString('en-US', { dateStyle: 'long' })}
+                      </dd>
+                    </div>
+                    {user.isDemo && (
+                      <div className="flex justify-between gap-4 py-2.5">
+                        <dt className="text-ink-3">Deleted automatically</dt>
+                        <dd className="text-ink text-right">{formatDate(user.expiresAt)}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </section>
+              </>
+            )}
+
+            {section === 'notifications' && <NotificationSettings userId={user.id} onToast={addToast} />}
+
+            {section === 'account' && (
+              <>
+                {user.isDemo && (
+                  <section className="bg-surface border border-rule rounded-2xl px-5 py-5">
+                    <h2 className="font-display text-lg font-semibold">Account</h2>
+                    <p className="mt-2 text-sm text-ink-2">
+                      Demo accounts have no password or Google sign-in, and are deleted after 24 hours. Create your own
+                      account to keep your hackathons.
+                    </p>
+                  </section>
+                )}
+                {/* Sign-in */}
+                {!user.isDemo && (
+                  <section aria-labelledby="signin-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
+                    <h2 id="signin-heading" className="font-display text-lg font-semibold">
+                      How you sign in
+                    </h2>
+                    <ul className="mt-3 text-sm divide-y divide-rule">
+                      <li className="flex items-center justify-between gap-4 py-2.5">
+                        <span className="text-ink">Email address</span>
+                        <span className={user.emailVerified ? 'text-ok font-medium inline-flex items-center gap-1' : 'text-warn'}>
+                          {user.emailVerified ? (
+                            <>
+                              <Check className="w-4 h-4" /> Confirmed
+                            </>
+                          ) : (
+                            'Not confirmed yet (check your inbox)'
+                          )}
+                        </span>
+                      </li>
+                      <li className="flex items-center justify-between gap-4 py-2.5">
+                        <span className="text-ink">Email and password</span>
+                        <span className={user.hasPassword ? 'text-ok font-medium' : 'text-ink-3'}>
+                          {user.hasPassword ? 'On' : 'Not set up'}
+                        </span>
+                      </li>
+                      <li className="flex items-center justify-between gap-4 py-2.5">
+                        <span className="text-ink">Google</span>
+                        {user.hasGoogle ? (
+                          <span className="flex items-center gap-3">
+                            <span className="text-ok font-medium inline-flex items-center gap-1">
+                              <Check className="w-4 h-4" /> Connected
+                            </span>
+                            {user.hasPassword && (
+                              <button
+                                onClick={handleDisconnectGoogle}
+                                disabled={disconnecting}
+                                className="btn btn-ghost text-sm py-1"
+                              >
+                                {disconnecting ? 'Disconnecting…' : 'Disconnect'}
+                              </button>
+                            )}
+                          </span>
+                        ) : isNativeApp() ? (
+                          // Linking needs the website's session in the browser, which the app does not share
+                          <span className="text-xs text-ink-3 text-right max-w-[12rem]">
+                            Connect Google from the Hackcrew website, then use it in the app.
+                          </span>
+                        ) : (
+                          // A full-page navigation: the server sends the browser to Google and back to this page
+                          <a href="/api/auth/google?link=1" className="btn btn-secondary text-sm py-1.5">
+                            <GoogleLogo />
+                            Connect Google
+                          </a>
+                        )}
+                      </li>
+                    </ul>
+                    {googleNotice && (
+                      <p
+                        role={googleNotice.ok ? 'status' : 'alert'}
+                        className={`mt-2 px-4 py-3 rounded-lg text-sm ${
+                          googleNotice.ok ? 'bg-ok-soft text-ok' : 'bg-danger-soft text-danger'
+                        }`}
+                      >
+                        {googleNotice.text}
+                      </p>
+                    )}
+                    {!user.hasGoogle && (
+                      <p className="mt-2 text-xs text-ink-3">
+                        Connect the Google account you use to sign in with one click. Your password keeps working too.
+                      </p>
+                    )}
+
+                    {user.hasPassword && (
+                      <form onSubmit={handleChangePassword} className="mt-5 pt-5 border-t border-rule space-y-3">
+                        <h3 className="text-sm font-semibold flex items-center gap-2">
+                          <KeyRound className="w-4 h-4 text-ink-3" />
+                          Change password
+                        </h3>
+                        {passwordError && (
+                          <p role="alert" className="px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
+                            {passwordError}
+                          </p>
+                        )}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <label htmlFor="current-password" className="field-label">
+                              Current password
+                            </label>
+                            <input
+                              id="current-password"
+                              type="password"
+                              required
+                              autoComplete="current-password"
+                              value={currentPassword}
+                              onChange={(e) => setCurrentPassword(e.target.value)}
+                              className="field"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="new-password" className="field-label">
+                              New password
+                            </label>
+                            <input
+                              id="new-password"
+                              type="password"
+                              required
+                              minLength={8}
+                              autoComplete="new-password"
+                              value={newPassword}
+                              onChange={(e) => setNewPassword(e.target.value)}
+                              className="field"
+                            />
+                          </div>
+                        </div>
+                        <p className="text-xs text-ink-3">At least 8 characters. Other devices will be signed out.</p>
+                        <button type="submit" className="btn btn-secondary" disabled={savingPassword}>
+                          {savingPassword ? 'Changing…' : 'Change password'}
+                        </button>
+                      </form>
+                    )}
+                  </section>
+                )}
+
+                <AndroidDownload card="Android app" />
+
+                {/* Devices (demo accounts cannot sign back in, so this would only lock them out) */}
+                {!user.isDemo && (
+                  <section aria-labelledby="devices-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
+                    <h2 id="devices-heading" className="font-display text-lg font-semibold">
+                      Devices
+                    </h2>
+                    <p className="mt-2 text-sm text-ink-2">
+                      Signed in on a shared or lost device? Sign out everywhere, then sign in again here.
+                    </p>
+                    <button onClick={handleSignOutEverywhere} className="btn btn-secondary mt-4">
+                      <LogOut className="w-4 h-4" />
+                      Sign out of all devices
+                    </button>
+                  </section>
+                )}
+              </>
+            )}
+
+            {section === 'danger' && (
+              <>
+                {/* Delete */}
+                <section aria-labelledby="delete-heading" className="bg-surface border border-danger/40 rounded-2xl px-5 py-5">
+                  <h2 id="delete-heading" className="font-display text-lg font-semibold text-danger">
+                    Delete account
+                  </h2>
+                  <p className="mt-2 text-sm text-ink-2">
+                    Permanently deletes your account and all of your hackathons, tasks and team lists. This cannot be undone.
+                  </p>
+                  <form onSubmit={handleDelete} className="mt-4 space-y-3">
+                    {deleteError && (
+                      <p role="alert" className="px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
+                        {deleteError}
+                      </p>
+                    )}
                     <div>
-                      <label htmlFor="current-password" className="field-label">
-                        Current password
+                      <label htmlFor="delete-confirm" className="field-label">
+                        Type <span className="font-semibold text-ink">{confirmWord}</span> to confirm
                       </label>
                       <input
-                        id="current-password"
-                        type="password"
-                        required
-                        autoComplete="current-password"
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        id="delete-confirm"
+                        type="text"
+                        autoComplete="off"
+                        value={confirmText}
+                        onChange={(e) => setConfirmText(e.target.value)}
                         className="field"
                       />
                     </div>
-                    <div>
-                      <label htmlFor="new-password" className="field-label">
-                        New password
-                      </label>
-                      <input
-                        id="new-password"
-                        type="password"
-                        required
-                        minLength={8}
-                        autoComplete="new-password"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        className="field"
-                      />
-                    </div>
-                  </div>
-                  <p className="text-xs text-ink-3">At least 8 characters. Other devices will be signed out.</p>
-                  <button type="submit" className="btn btn-secondary" disabled={savingPassword}>
-                    {savingPassword ? 'Changing…' : 'Change password'}
-                  </button>
-                </form>
-              )}
-            </section>
-          )}
-
-          {/* Devices (demo accounts cannot sign back in, so this would only lock them out) */}
-          {!user.isDemo && (
-            <section aria-labelledby="devices-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
-              <h2 id="devices-heading" className="font-display text-lg font-semibold">
-                Devices
-              </h2>
-              <p className="mt-2 text-sm text-ink-2">
-                Signed in on a shared or lost device? Sign out everywhere, then sign in again here.
-              </p>
-              <button onClick={handleSignOutEverywhere} className="btn btn-secondary mt-4">
-                <LogOut className="w-4 h-4" />
-                Sign out of all devices
-              </button>
-            </section>
-          )}
-
-          {/* Delete */}
-          <section aria-labelledby="delete-heading" className="bg-surface border border-danger/40 rounded-2xl px-5 py-5">
-            <h2 id="delete-heading" className="font-display text-lg font-semibold text-danger">
-              Delete account
-            </h2>
-            <p className="mt-2 text-sm text-ink-2">
-              Permanently deletes your account and all of your hackathons, tasks and team lists. This cannot be undone.
-            </p>
-            <form onSubmit={handleDelete} className="mt-4 space-y-3">
-              {deleteError && (
-                <p role="alert" className="px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
-                  {deleteError}
-                </p>
-              )}
-              <div>
-                <label htmlFor="delete-confirm" className="field-label">
-                  Type <span className="font-semibold text-ink">{confirmWord}</span> to confirm
-                </label>
-                <input
-                  id="delete-confirm"
-                  type="text"
-                  autoComplete="off"
-                  value={confirmText}
-                  onChange={(e) => setConfirmText(e.target.value)}
-                  className="field"
-                />
-              </div>
-              {user.hasPassword && (
-                <div>
-                  <label htmlFor="delete-password" className="field-label">
-                    Password
-                  </label>
-                  <input
-                    id="delete-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={deletePassword}
-                    onChange={(e) => setDeletePassword(e.target.value)}
-                    className="field"
-                  />
-                </div>
-              )}
-              <button
-                type="submit"
-                className="btn btn-danger"
-                disabled={
-                  deleting ||
-                  confirmText.trim().toLowerCase() !== confirmWord.toLowerCase() ||
-                  (user.hasPassword && !deletePassword)
-                }
-              >
-                <Trash2 className="w-4 h-4" />
-                {deleting ? 'Deleting…' : 'Delete my account'}
-              </button>
-            </form>
-          </section>
+                    {user.hasPassword && (
+                      <div>
+                        <label htmlFor="delete-password" className="field-label">
+                          Password
+                        </label>
+                        <input
+                          id="delete-password"
+                          type="password"
+                          autoComplete="current-password"
+                          value={deletePassword}
+                          onChange={(e) => setDeletePassword(e.target.value)}
+                          className="field"
+                        />
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      className="btn btn-danger"
+                      disabled={
+                        deleting ||
+                        confirmText.trim().toLowerCase() !== confirmWord.toLowerCase() ||
+                        (user.hasPassword && !deletePassword)
+                      }
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      {deleting ? 'Deleting…' : 'Delete my account'}
+                    </button>
+                  </form>
+                </section>
+              </>
+            )}
+          </div>
         </div>
       </main>
 

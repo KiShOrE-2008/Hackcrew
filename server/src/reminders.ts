@@ -2,11 +2,12 @@ import { collections } from './db.js';
 import { reminderEmail } from './emails.js';
 import { isDeliverable, sendMail } from './mailer.js';
 import { DEFAULT_REMINDERS } from './models.js';
+import { notify } from './push.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
 /**
- * Sends the reminder emails that are due. Safe to run often and from several servers at once:
+ * Sends the reminder emails and device notifications that are due. Safe to run often and from several servers at once:
  * each reminder is claimed in the database before it is sent, so it goes out only once.
  */
 export async function sendDueReminders(now = new Date()) {
@@ -40,7 +41,17 @@ export async function sendDueReminders(now = new Date()) {
       .find({ _id: { $in: [h.ownerId, ...(h.memberIds ?? [])] }, isDemo: { $ne: true } }, { projection: { email: 1 } })
       .toArray();
     const to = recipients.map((u) => u.email).filter(isDeliverable);
-    if (to.length && (await sendMail(reminderEmail(to, h, nearest)))) sent++;
+    const emailed = to.length > 0 && (await sendMail(reminderEmail(to, h, nearest)));
+    const days = Math.max(1, Math.ceil(daysLeft));
+    const open = h.tasks.filter((t) => !t.completed).length;
+    const pushed = await notify([h.ownerId, ...(h.memberIds ?? [])], {
+      topic: 'deadlines',
+      title: `${h.title} is due ${days <= 1 ? 'tomorrow' : `in ${days} days`}`,
+      body: open ? `${open} ${open === 1 ? 'task' : 'tasks'} still open. Tap to see what is left.` : 'Every task is done. Time to submit?',
+      url: `/dashboard/hackathons/${h._id.toHexString()}`,
+      tag: `deadline-${h._id.toHexString()}`,
+    });
+    if (emailed || pushed > 0) sent++;
   }
   return { checked: candidates.length, sent };
 }

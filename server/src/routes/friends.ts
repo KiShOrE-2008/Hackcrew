@@ -5,6 +5,7 @@ import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { friendPairKey, type FriendshipDoc, type UserDoc } from '../models.js';
 import { dropHeldInvites, heldInviteLabels, releaseHeldInvites } from '../held-invites.js';
+import { nameOf, notifyUser } from '../push.js';
 import type { FriendsOverview, PersonSummary } from '../../../client/src/lib/types.js';
 
 export const friendsRouter = Router();
@@ -74,6 +75,14 @@ export async function sendFriendRequest(fromId: ObjectId, toId: ObjectId) {
   if (existing) {
     await friendships.updateOne({ _id: existing._id }, { $set: { status: 'accepted', acceptedAt: new Date() } });
     await releaseHeldInvites(fromId, toId);
+    // They had asked first, so for them this is their request being accepted
+    await notifyUser(toId, {
+      topic: 'friends',
+      title: `${await nameOf(fromId)} accepted your friend request`,
+      body: 'You can now invite each other to teams and projects in one click.',
+      url: '/friends',
+      tag: `friend-${fromId.toHexString()}`,
+    });
     return 'accepted' as const;
   }
   try {
@@ -88,7 +97,15 @@ export async function sendFriendRequest(fromId: ObjectId, toId: ObjectId) {
   } catch (err) {
     // Both sent a request at the same moment: the unique pair index keeps just one
     if ((err as { code?: number }).code !== 11000) throw err;
+    return 'pending' as const;
   }
+  await notifyUser(toId, {
+    topic: 'friends',
+    title: `${await nameOf(fromId)} wants to be your friend`,
+    body: 'Accept on your Friends page to add each other to teams and projects.',
+    url: '/friends',
+    tag: `friend-${fromId.toHexString()}`,
+  });
   return 'pending' as const;
 }
 
@@ -192,6 +209,13 @@ friendsRouter.post('/requests/:id/accept', async (req, res) => {
     return;
   }
   await releaseHeldInvites(accepted.requesterId, accepted.addresseeId);
+  await notifyUser(accepted.requesterId, {
+    topic: 'friends',
+    title: `${await nameOf(accepted.addresseeId)} accepted your friend request`,
+    body: 'You can now invite each other to teams and projects in one click.',
+    url: '/friends',
+    tag: `friend-${accepted.addresseeId.toHexString()}`,
+  });
   res.json({ ok: true });
 });
 

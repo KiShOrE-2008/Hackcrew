@@ -30,9 +30,12 @@ export default function HackathonDetailPage() {
   const navigate = useNavigate();
   const hackathonId = params.id ?? '';
 
-  const [hackathon, setHackathon] = useState<HackathonView | null>(null);
-  const [me, setMe] = useState<CurrentUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Shown at once when it was just loaded, here or in the dashboard list, then refreshed
+  const [hackathon, setHackathon] = useState<HackathonView | null>(
+    () => api.cached.hackathon(hackathonId) ?? api.cached.hackathons()?.find((h) => h.id === hackathonId) ?? null
+  );
+  const [me, setMe] = useState<CurrentUser | null>(() => api.cached.me() ?? null);
+  const [loading, setLoading] = useState(() => hackathon === null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -215,7 +218,7 @@ export default function HackathonDetailPage() {
       const result = await api.removeTeammate(hackathon.id, operativeId);
       if (result.left) {
         announceChange();
-        navigate('/dashboard');
+        navigate('/dashboard', { replace: true });
         return;
       }
       if (result.hackathon) setHackathon(result.hackathon);
@@ -243,7 +246,7 @@ export default function HackathonDetailPage() {
     try {
       await api.deleteHackathon(hackathon.id);
       announceChange();
-      navigate('/dashboard');
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       addToast('Could not delete', errorMessage(err), 'alert');
     }
@@ -262,9 +265,9 @@ export default function HackathonDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-paper">
+      <div className="min-h-dvh bg-paper">
         <Navbar />
-        <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        <main className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
           <PageSkeleton layout="detail" label="Loading hackathon" />
         </main>
       </div>
@@ -273,7 +276,7 @@ export default function HackathonDetailPage() {
 
   if (loadError) {
     return (
-      <div className="min-h-screen bg-paper">
+      <div className="min-h-dvh bg-paper">
         <Navbar />
         <ErrorScreen variant="inline" error={loadError} onRetry={retry} home={{ to: '/dashboard', label: 'Back to all hackathons' }} />
       </div>
@@ -282,7 +285,7 @@ export default function HackathonDetailPage() {
 
   if (!hackathon) {
     return (
-      <div className="min-h-screen bg-paper">
+      <div className="min-h-dvh bg-paper">
         <Navbar />
         <ErrorScreen
           variant="inline"
@@ -310,10 +313,10 @@ export default function HackathonDetailPage() {
   const behind = elapsed !== null && !finished && hackathon.completion + 10 < elapsed;
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="min-h-dvh bg-paper">
       <Navbar />
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <Link to="/dashboard" className="inline-flex items-center gap-1.5 text-sm text-ink-2 hover:text-accent rounded">
           <ArrowLeft className="w-4 h-4" />
           All hackathons
@@ -344,7 +347,7 @@ export default function HackathonDetailPage() {
               id="status-select"
               value={hackathon.status}
               onChange={(e) => handleStatusChange(e.target.value as HackathonStatus)}
-              className={`h-9 rounded-lg pl-3 pr-8 text-sm font-medium border-0 cursor-pointer ${meta.badge}`}
+              className={`tap h-9 rounded-lg pl-3 pr-8 text-sm font-medium border-0 cursor-pointer ${meta.badge}`}
             >
               {(Object.keys(STATUS_META) as HackathonStatus[]).map((s) => (
                 <option key={s} value={s}>

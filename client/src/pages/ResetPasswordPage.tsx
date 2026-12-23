@@ -17,7 +17,7 @@ export default function ResetPasswordPage() {
     setError(null);
     try {
       await api.resetPassword(token, password);
-      navigate('/dashboard');
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
       setSaving(false);

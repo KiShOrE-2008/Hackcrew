@@ -63,7 +63,7 @@ export const MilestonesPanel: React.FC<Props> = ({ project, now, onAdd, onToggle
                   role="checkbox"
                   aria-checked={m.done}
                   aria-label={`${m.title} reached`}
-                  className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  className={`tap-area mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
                     m.done ? 'bg-ok border-ok text-white' : 'border-rule-strong bg-surface hover:border-accent'
                   }`}
                 >

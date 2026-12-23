@@ -8,7 +8,12 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import { PushNotifications } from '@capacitor/push-notifications';
+import type { createBrowserRouter } from 'react-router';
 import { api } from './api';
+import { pushOwner, setPushOwner, type PushState } from './push';
+
+type AppRouter = ReturnType<typeof createBrowserRouter>;
 
 const RETURN_PREFIX = 'com.hacktrack.app://auth';
 const VERIFIER_KEY = 'hacktrack-google-verifier';
@@ -88,16 +93,83 @@ function handleLinks() {
   );
 }
 
-/** Android's back button: close an open dialog first, then go back, and leave the app from the first page */
-function handleBackButton() {
-  App.addListener('backButton', ({ canGoBack }) => {
+// Where back goes from a page opened directly (from a notification, a link or after a restart)
+const PARENTS: [RegExp, string][] = [
+  [/^\/dashboard\/hackathons\/[^/]+/, '/dashboard'],
+  [/^\/projects\/[^/]+/, '/projects'],
+  [/^\/(forgot-password|reset-password)$/, '/login'],
+];
+
+/**
+ * Android's back button, the way apps work: close an open dialog first; otherwise go back to the page you came
+ * from in this visit; with nothing earlier, a detail page goes to its list, and anywhere else a second press
+ * leaves the app.
+ *
+ * The browser's own history is not used to decide: it keeps pages from earlier visits, and going back onto the
+ * sign-in page bounced straight to the dashboard, so back never left the app. Instead this keeps the visit's own
+ * list of pages, one per history entry, from the router
+ */
+function handleBackButton(router: AppRouter) {
+  const visited = [router.state.location.key];
+  let goingBack = false;
+  router.subscribe((state) => {
+    const { historyAction } = state;
+    const key = state.location.key;
+    if (key === visited.at(-1)) return;
+    if (historyAction === 'PUSH') visited.push(key);
+    else if (historyAction === 'REPLACE') visited[visited.length - 1] = key;
+    else if (goingBack) {
+      visited.pop();
+      goingBack = false;
+    } else {
+      // Moved through history some other way (a swipe or a link with history.back): follow it if we can
+      const at = visited.lastIndexOf(key);
+      if (at >= 0) visited.length = at + 1;
+      else visited.push(key);
+    }
+  });
+
+  App.addListener('backButton', () => {
     if (document.querySelector('[role="dialog"]')) {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       return;
     }
-    if (canGoBack && window.history.length > 1) window.history.back();
-    else App.minimizeApp();
+    // Still on its way to a page (a slow connection): wait rather than stacking up presses
+    if (router.state.navigation.state !== 'idle' || goingBack) return;
+    if (visited.length > 1) {
+      // The previous entry in this visit; going back (not forward to a copy) also brings back its scroll position
+      goingBack = true;
+      window.history.back();
+      return;
+    }
+    const path = router.state.location.pathname;
+    const parent = PARENTS.find(([pattern]) => pattern.test(path))?.[1];
+    if (parent) router.navigate(parent, { replace: true });
+    else confirmExit();
   });
+}
+
+// Leaving takes two presses of back within this time, so the app is not closed by accident
+const EXIT_WINDOW_MS = 2000;
+let exitArmedUntil = 0;
+
+/** First press: "Press back again to exit". A second press soon after leaves the app */
+function confirmExit() {
+  document.getElementById('exit-hint')?.remove();
+  if (Date.now() < exitArmedUntil) {
+    exitArmedUntil = 0;
+    App.minimizeApp();
+    return;
+  }
+  exitArmedUntil = Date.now() + EXIT_WINDOW_MS;
+  const hint = document.createElement('div');
+  hint.id = 'exit-hint';
+  hint.setAttribute('role', 'status');
+  hint.className =
+    'animate-rise fixed left-1/2 -translate-x-1/2 bottom-8 z-[80] rounded-full bg-ink text-paper px-4 py-2.5 text-sm font-medium shadow-lg';
+  hint.textContent = 'Press back again to exit';
+  document.body.appendChild(hint);
+  setTimeout(() => hint.remove(), EXIT_WINDOW_MS);
 }
 
 /** Status bar colours follow the app's light or dark theme */
@@ -111,9 +183,118 @@ function matchStatusBar() {
   dark.addEventListener('change', apply);
 }
 
-export function initNative() {
+// --- Notifications (Firebase Cloud Messaging) -------------------------------------------------------------------
+
+// Builds that include Firebase say so in the User-Agent (see mobile/capacitor.config.ts); calling the push plugin
+// in a build without it would crash the app
+const appHasFirebase = () => /\bHackcrewPush\b/.test(navigator.userAgent);
+
+let appToken: string | null = null;
+
+/** This phone's FCM token, asking Firebase for one if needed */
+function fcmToken(): Promise<string> {
+  if (appToken) return Promise.resolve(appToken);
+  return new Promise((resolve, reject) => {
+    const listeners = [
+      PushNotifications.addListener('registration', ({ value }) => {
+        appToken = value;
+        finish(() => resolve(value));
+      }),
+      PushNotifications.addListener('registrationError', ({ error }) => finish(() => reject(new Error(error)))),
+    ];
+    const timer = setTimeout(() => finish(() => reject(new Error('Firebase did not answer'))), 15_000);
+    function finish(settle: () => void) {
+      clearTimeout(timer);
+      listeners.forEach((l) => l.then((h) => h.remove()));
+      settle();
+    }
+    PushNotifications.register().catch((err) => finish(() => reject(err)));
+  });
+}
+
+export async function appPushState(): Promise<PushState> {
+  if (!appHasFirebase()) return 'needs-install';
+  if (!(await api.pushConfig()).app) return 'not-configured';
+  const { receive } = await PushNotifications.checkPermissions();
+  if (receive === 'denied') return 'blocked';
+  return receive === 'granted' && pushOwner() ? 'on' : 'off';
+}
+
+export async function enableAppPush(userId: string): Promise<PushState> {
+  if (!appHasFirebase()) return 'needs-install';
+  if (!(await api.pushConfig()).app) return 'not-configured';
+  let { receive } = await PushNotifications.checkPermissions();
+  if (receive === 'prompt' || receive === 'prompt-with-rationale') receive = (await PushNotifications.requestPermissions()).receive;
+  if (receive === 'denied') return 'blocked';
+  if (receive !== 'granted') return 'off';
+  await api.addPushDevice({ kind: 'fcm', token: await fcmToken() });
+  setPushOwner(userId);
+  return 'on';
+}
+
+export async function disableAppPush(): Promise<PushState> {
+  if (appHasFirebase() && appToken) await api.removePushDevice({ key: appToken }).catch(() => {});
+  setPushOwner(null);
+  return 'off';
+}
+
+export async function unlinkAppPush() {
+  if (appHasFirebase() && appToken) await api.removePushDevice({ key: appToken });
+}
+
+export async function relinkAppPush(userId: string) {
+  if (!appHasFirebase() || pushOwner() !== userId) return;
+  if ((await PushNotifications.checkPermissions()).receive !== 'granted') return;
+  await api.addPushDevice({ kind: 'fcm', token: await fcmToken() });
+}
+
+/** A notification that arrives while the app is open: a banner at the top, which opens its page when tapped */
+function showInAppBanner(title: string, body: string, url: string | undefined, router: AppRouter) {
+  document.getElementById('push-banner')?.remove();
+  const banner = document.createElement('button');
+  banner.id = 'push-banner';
+  banner.type = 'button';
+  banner.className =
+    'animate-rise fixed left-3 right-3 top-3 z-[80] text-left rounded-2xl bg-surface border border-rule shadow-lg px-4 py-3';
+  const heading = document.createElement('span');
+  heading.className = 'block text-sm font-semibold text-ink';
+  heading.textContent = title;
+  const text = document.createElement('span');
+  text.className = 'block text-sm text-ink-2';
+  text.textContent = body;
+  banner.append(heading, text);
+  banner.onclick = () => {
+    banner.remove();
+    if (url) router.navigate(url);
+  };
+  document.body.appendChild(banner);
+  setTimeout(() => banner.remove(), 6000);
+}
+
+function handlePushNotifications(router: AppRouter) {
+  if (!appHasFirebase()) return;
+  PushNotifications.createChannel({
+    id: 'hackcrew',
+    name: 'Hackcrew',
+    description: 'Deadlines, invitations, friend requests and cards assigned to you',
+    importance: 4,
+  }).catch(() => {});
+  // Tapped in the notification shade: open its page
+  PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) => {
+    const url = (notification.data as { url?: string } | undefined)?.url;
+    if (url) router.navigate(url);
+  });
+  // Arrived while the app is open: Android does not show it, so the app does, and the bell catches up
+  PushNotifications.addListener('pushNotificationReceived', (notification) => {
+    showInAppBanner(notification.title ?? 'Hackcrew', notification.body ?? '', (notification.data as { url?: string })?.url, router);
+    window.dispatchEvent(new Event('hackathons-changed'));
+  });
+}
+
+export function initNative(router: AppRouter) {
   document.documentElement.classList.add('native-app');
-  handleBackButton();
+  handleBackButton(router);
+  handlePushNotifications(router);
   handleLinks();
   matchStatusBar();
   App.addListener('appUrlOpen', ({ url }) => {

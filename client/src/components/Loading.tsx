@@ -17,19 +17,39 @@ export const Skeleton: React.FC<{ className?: string }> = ({ className = '' }) =
   <div className={`skeleton ${className}`} aria-hidden="true" />
 );
 
-/** The wordmark's bars pulsing: shown while the app itself starts */
+/** The wordmark's three bars, pulsing one after another */
+export const LoadingMark: React.FC<{ size?: number }> = ({ size = 44 }) => (
+  <svg width={size} height={(size * 18) / 22} viewBox="0 0 22 18" aria-hidden="true">
+    <rect x="0" y="1" width="12" height="4" rx="2" className="fill-accent animate-bar-load" />
+    <rect x="5" y="7" width="15" height="4" rx="2" className="fill-ink animate-bar-load [animation-delay:0.15s]" />
+    <rect x="2" y="13" width="9" height="4" rx="2" className="fill-ink-3 animate-bar-load [animation-delay:0.3s]" />
+  </svg>
+);
+
+/** "Taking longer than usual" with a way out, for loads that seem stuck */
+const SlowNotice: React.FC<{ hint?: string }> = ({ hint }) => (
+  <div className="animate-rise mt-6 flex flex-col items-center gap-3 text-center">
+    <p className="text-sm text-ink-2 max-w-xs">
+      This is taking longer than usual.{hint ? ` ${hint}` : ''}
+    </p>
+    <button type="button" onClick={() => window.location.reload()} className="btn btn-secondary text-sm">
+      Try again
+    </button>
+  </div>
+);
+
+/** Full screen while the app itself starts: the bars, then a word about slow starts if it drags on */
 export const AppLoading: React.FC = () => {
   const shown = useDelayed(150);
+  const slow = useDelayed(6000);
   return (
-    <div className="min-h-screen bg-paper flex flex-col items-center justify-center gap-4" role="status" aria-live="polite">
+    <div className="min-h-dvh bg-paper flex flex-col items-center justify-center gap-4 px-6" role="status" aria-live="polite">
       {shown && (
         <>
-          <svg width="44" height="36" viewBox="0 0 22 18" aria-hidden="true">
-            <rect x="0" y="1" width="12" height="4" rx="2" className="fill-accent animate-bar-load" />
-            <rect x="5" y="7" width="15" height="4" rx="2" className="fill-ink animate-bar-load [animation-delay:0.15s]" />
-            <rect x="2" y="13" width="9" height="4" rx="2" className="fill-ink-3 animate-bar-load [animation-delay:0.3s]" />
-          </svg>
-          <p className="text-sm text-ink-2">Loading Hackcrew…</p>
+          <LoadingMark size={52} />
+          <p className="font-display font-semibold text-lg tracking-tight">Hackcrew</p>
+          <p className="text-sm text-ink-3">Loading your crew…</p>
+          {slow && <SlowNotice hint="The server may be starting up; it is usually quick after the first visit." />}
         </>
       )}
       {!shown && <span className="sr-only">Loading</span>}
@@ -72,6 +92,7 @@ type SkeletonLayout = 'list' | 'cards' | 'detail' | 'profile' | 'stats';
 /** Placeholder content shaped like the page that is loading */
 export const PageSkeleton: React.FC<{ layout?: SkeletonLayout; label?: string }> = ({ layout = 'list', label = 'Loading' }) => {
   const shown = useDelayed(200);
+  const slow = useDelayed(8000);
   return (
     <div role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">{label}…</span>
@@ -140,25 +161,33 @@ export const PageSkeleton: React.FC<{ layout?: SkeletonLayout; label?: string }>
             </div>
           )}
           {layout === 'profile' && (
-            <div className="space-y-6">
-              <div className="flex items-center gap-4">
-                <Skeleton className="w-16 h-16 rounded-full shrink-0" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-8 w-1/2" />
-                  <Skeleton className="h-4 w-1/3" />
+            <div className="grid gap-6 lg:gap-8 lg:grid-cols-[20rem_minmax(0,1fr)] items-start">
+              <div className="space-y-4">
+                <div className="bg-surface border border-rule rounded-2xl p-5 space-y-4">
+                  <Skeleton className="w-16 h-16 rounded-full" />
+                  <Skeleton className="h-7 w-2/3" />
+                  <Skeleton className="h-4 w-1/2" />
+                  <div className="grid grid-cols-3 gap-2">
+                    {[0, 1, 2].map((i) => (
+                      <Skeleton key={i} className="h-[3.75rem] rounded-xl" />
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  {[0, 1, 2, 3].map((i) => (
+                    <Skeleton key={i} className="h-10 rounded-lg" />
+                  ))}
                 </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[0, 1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="h-20 rounded-2xl" />
-                ))}
+              <div className="space-y-6">
+                <Skeleton className="h-56 w-full rounded-2xl" />
+                <Skeleton className="h-64 w-full rounded-2xl" />
               </div>
-              <Skeleton className="h-36 w-full rounded-2xl" />
-              <Skeleton className="h-48 w-full rounded-2xl" />
             </div>
           )}
         </div>
       )}
+      {slow && <SlowNotice hint="Check your connection, or try again." />}
     </div>
   );
 };

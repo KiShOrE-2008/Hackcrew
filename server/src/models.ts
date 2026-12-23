@@ -37,6 +37,8 @@ export interface UserDoc {
   profileProjectIds?: ObjectId[];
   // Profile links by platform (see social-links.ts), stored as full https URLs
   links?: Record<string, string>;
+  // Device notifications switched off by topic (friends, invites, tasks, deadlines); missing means on
+  notificationPrefs?: Partial<Record<'friends' | 'invites' | 'tasks' | 'deadlines', boolean>>;
   // Demo accounts are throwaway: MongoDB deletes them (and their hackathons) at expiresAt
   isDemo?: boolean;
   expiresAt?: Date;

@@ -17,8 +17,33 @@
     <title>Hackcrew</title>
     <meta
       name="description"
-      content="Keep every hackathon you have registered for in one place: deadlines, problem statements, tasks and teammates."
+      content="Track every hackathon your crew enters: deadlines on one timeline, project boards, invites by username and reminders. Free, on the web and Android."
     />
+    <!--
+      Link previews (WhatsApp, Telegram, Discord, LinkedIn, X, Slack...). These apps read the HTML without running
+      the app, so the tags are here, with the site's full address filled in at build time (vite.config.ts).
+      Shared profile and invite links get their own title and text from the server (server/src/share-preview.ts)
+    -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Hackcrew" />
+    <meta property="og:title" content="Hackcrew: hackathons, teams and deadlines in one place" />
+    <meta
+      property="og:description"
+      content="Track every hackathon your crew enters: deadlines on one timeline, project boards, invites by username and reminders. Free, on the web and Android."
+    />
+    <meta property="og:url" content="%VITE_SITE_URL%/" />
+    <meta property="og:image" content="%VITE_SITE_URL%/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Hackcrew: every hackathon your crew enters, on one timeline" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Hackcrew: hackathons, teams and deadlines in one place" />
+    <meta
+      name="twitter:description"
+      content="Track every hackathon your crew enters: deadlines on one timeline, project boards, invites by username and reminders. Free, on the web and Android."
+    />
+    <meta name="twitter:image" content="%VITE_SITE_URL%/og-image.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -29,5 +54,34 @@
   <body class="bg-paper text-ink font-sans antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <!--
+      Browsers older than about 2023 (before Chrome 111, Safari 16.4, Firefox 128) cannot draw the app's styles.
+      Plain ES5 with inline styles, so it still runs and shows where the app itself would break. See README
+      "Supported browsers".
+    -->
+    <script>
+      (function () {
+        var supported = window.CSS && CSS.supports && CSS.supports('color', 'color-mix(in srgb, red, blue)');
+        if (supported) return;
+        var bar = document.createElement('div');
+        bar.setAttribute('role', 'alert');
+        bar.style.cssText =
+          'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;padding:12px 16px;background:#18213a;color:#fff;' +
+          'font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center';
+        bar.innerHTML =
+          'Your browser is too old to show Hackcrew properly. Update it, or open Hackcrew in a recent Chrome, Edge, ' +
+          'Firefox, Safari or Samsung Internet. ';
+        var close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = 'Dismiss';
+        close.style.cssText =
+          'margin-left:8px;padding:6px 12px;border:1px solid #fff;border-radius:6px;background:transparent;color:#fff;font:inherit;cursor:pointer';
+        close.onclick = function () {
+          bar.parentNode.removeChild(bar);
+        };
+        bar.appendChild(close);
+        document.body.appendChild(bar);
+      })();
+    </script>
   </body>
 </html>

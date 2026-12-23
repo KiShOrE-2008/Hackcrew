@@ -165,7 +165,7 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
                   </span>
                   <WeightPips weight={task.weight} />
                   <span
-                    className={`w-7 h-7 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0 ${
+                    className={`w-7 h-7 rounded-full text-xs font-semibold flex items-center justify-center shrink-0 ${
                       assignee ? 'bg-sunken text-ink-2' : 'border border-dashed border-rule-strong text-ink-3'
                     }`}
                     title={assignee ? `Assigned to ${assignee.name}` : 'Unassigned'}

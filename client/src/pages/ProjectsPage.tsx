@@ -92,13 +92,13 @@ function ProjectCard({ project, now }: { project: ProjectSummary; now: number })
               <span
                 key={m.userId}
                 title={m.name}
-                className="w-7 h-7 rounded-full bg-accent-soft text-accent text-[10px] font-semibold flex items-center justify-center ring-2 ring-surface"
+                className="w-7 h-7 rounded-full bg-accent-soft text-accent text-xs font-semibold flex items-center justify-center ring-2 ring-surface"
               >
                 {getInitials(m.name)}
               </span>
             ))}
             {project.members.length > 5 && (
-              <span className="w-7 h-7 rounded-full bg-sunken text-ink-2 text-[10px] font-semibold flex items-center justify-center ring-2 ring-surface">
+              <span className="w-7 h-7 rounded-full bg-sunken text-ink-2 text-xs font-semibold flex items-center justify-center ring-2 ring-surface">
                 +{project.members.length - 5}
               </span>
             )}
@@ -114,7 +114,8 @@ function ProjectCard({ project, now }: { project: ProjectSummary; now: number })
 
 export default function ProjectsPage() {
   const navigate = useNavigate();
-  const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  // Coming back to this page shows the last list straight away while it refreshes
+  const [projects, setProjects] = useState<ProjectSummary[] | null>(() => api.cached.projects() ?? null);
   const [error, setError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [filter, setFilter] = useState<Filter>('active');
@@ -147,9 +148,9 @@ export default function ProjectsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="min-h-dvh bg-paper">
       <Navbar />
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      <main className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">Projects</h1>
@@ -209,7 +210,7 @@ export default function ProjectsPage() {
                     role="tab"
                     aria-selected={filter === f.id}
                     onClick={() => setFilter(f.id)}
-                    className={`px-3 h-8 rounded-lg text-sm whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`tap px-3 h-8 rounded-lg text-sm whitespace-nowrap transition-colors cursor-pointer ${
                       filter === f.id ? 'bg-ink text-paper font-medium' : 'text-ink-2 hover:bg-sunken hover:text-ink'
                     }`}
                   >

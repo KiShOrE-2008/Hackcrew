@@ -9,11 +9,15 @@ import { initPwa, isNativeApp } from '@/lib/pwa';
 import './index.css';
 
 initPwa();
-// Android app only: back button, links, status bar and Google sign-in (never downloaded on the website)
-if (isNativeApp()) import('@/lib/native').then((m) => m.initNative());
 
-/** Whether the visitor has a session. Only "signed out" counts as no: a server that is down is shown as an error */
+/**
+ * Whether the visitor has a session. Only "signed out" counts as no: a server that is down is shown as an error.
+ * Once this tab knows the account, pages open without waiting for the server; the page's own requests still
+ * send people to sign in if the session has ended in the meantime
+ */
 async function isSignedIn() {
+  // The header on every signed-in page refreshes the account, so there is no need to ask again here
+  if (api.cached.me()) return true;
   try {
     await api.me();
     return true;
@@ -39,6 +43,15 @@ const redirectIfSignedIn = async ({ request }: { request: Request }) => {
   return null;
 };
 
+// The home page is for new visitors; signed-in people go straight to their hackathons. If the server cannot
+// be reached, the home page still shows
+const homeOrDashboard = async () => {
+  if (await isSignedIn().catch(() => false)) throw redirect('/dashboard');
+  // The Android app was installed on purpose: straight to signing in, without the introduction
+  if (isNativeApp()) throw redirect('/login');
+  return null;
+};
+
 // Each page's code is downloaded when it is first opened, so the app starts faster
 const page = (load: () => Promise<{ default: ComponentType }>) => async () => ({ Component: (await load()).default });
 
@@ -48,7 +61,7 @@ const router = createBrowserRouter([
     errorElement: <RouteError />,
     hydrateFallbackElement: <AppLoading />,
     children: [
-      { path: '/', loader: () => redirect('/dashboard') },
+      { path: '/', lazy: page(() => import('@/pages/HomePage')), loader: homeOrDashboard },
       { path: '/login', lazy: page(() => import('@/pages/LoginPage')), loader: redirectIfSignedIn },
       { path: '/dashboard', lazy: page(() => import('@/pages/DashboardPage')), loader: requireAuth },
       { path: '/dashboard/hackathons/:id', lazy: page(() => import('@/pages/HackathonPage')), loader: requireAuth },
@@ -62,6 +75,8 @@ const router = createBrowserRouter([
       { path: '/verify-email', lazy: page(() => import('@/pages/VerifyEmailPage')) },
       { path: '/forgot-password', lazy: page(() => import('@/pages/ForgotPasswordPage')) },
       { path: '/reset-password', lazy: page(() => import('@/pages/ResetPasswordPage')) },
+      // Links in Firebase's verification and reset emails
+      { path: '/auth-action', lazy: page(() => import('@/pages/AuthActionPage')) },
       { path: '/invite/:token', lazy: page(() => import('@/pages/InvitePage')) },
       // Public profiles can be read by anyone with the link
       { path: '/u/:handle', lazy: page(() => import('@/pages/PublicProfilePage')) },
@@ -69,6 +84,16 @@ const router = createBrowserRouter([
     ],
   },
 ]);
+
+// A notification tapped while Hackcrew is open in a tab: the service worker asks the page to go there
+navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ type?: string; url?: string }>) => {
+  if (e.data?.type !== 'OPEN_URL' || !e.data.url) return;
+  const url = new URL(e.data.url, window.location.origin);
+  if (url.origin === window.location.origin) router.navigate(url.pathname + url.search);
+});
+
+// Android app only: back button, links, status bar and Google sign-in (never downloaded on the website)
+if (isNativeApp()) import('@/lib/native').then((m) => m.initNative(router));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -48,9 +48,10 @@ const detailsOf = (p: ProjectView): ProjectDetails & { id: string } => ({
 export default function ProjectPage() {
   const projectId = useParams().id ?? '';
   const navigate = useNavigate();
-  const [project, setProject] = useState<ProjectView | null>(null);
-  const [me, setMe] = useState<CurrentUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Shown at once when it was just loaded, then refreshed
+  const [project, setProject] = useState<ProjectView | null>(() => api.cached.project(projectId) ?? null);
+  const [me, setMe] = useState<CurrentUser | null>(() => api.cached.me() ?? null);
+  const [loading, setLoading] = useState(() => project === null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -128,9 +129,9 @@ export default function ProjectPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-paper">
+      <div className="min-h-dvh bg-paper">
         <Navbar />
-        <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        <main className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
           <PageSkeleton layout="detail" label="Loading project" />
         </main>
       </div>
@@ -139,7 +140,7 @@ export default function ProjectPage() {
 
   if (loadError || !project) {
     return (
-      <div className="min-h-screen bg-paper">
+      <div className="min-h-dvh bg-paper">
         <Navbar />
         {loadError ? (
           <ErrorScreen
@@ -206,7 +207,7 @@ export default function ProjectPage() {
     try {
       await api.deleteProject(id);
       announceChange();
-      navigate('/projects');
+      navigate('/projects', { replace: true });
     } catch (err) {
       addToast('Could not delete', errorMessage(err), 'alert');
     }
@@ -222,7 +223,7 @@ export default function ProjectPage() {
     try {
       const result = await api.removeCollaborator(id, userId);
       if (result.left) {
-        navigate('/projects');
+        navigate('/projects', { replace: true });
         return;
       }
       if (result.project) setProject(result.project);
@@ -233,9 +234,9 @@ export default function ProjectPage() {
   };
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="min-h-dvh bg-paper">
       <Navbar />
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <Link to="/projects" className="inline-flex items-center gap-1.5 text-sm text-ink-2 hover:text-accent rounded">
           <ArrowLeft className="w-4 h-4" />
           All projects
@@ -260,7 +261,7 @@ export default function ProjectPage() {
               id="project-status"
               value={project.status}
               onChange={(e) => handleStatus(e.target.value as ProjectStatus)}
-              className={`h-9 rounded-lg pl-3 pr-8 text-sm font-medium border-0 cursor-pointer ${meta.badge}`}
+              className={`tap h-9 rounded-lg pl-3 pr-8 text-sm font-medium border-0 cursor-pointer ${meta.badge}`}
             >
               {PROJECT_STATUSES.map((s) => (
                 <option key={s} value={s}>
