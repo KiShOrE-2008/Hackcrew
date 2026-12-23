@@ -24,6 +24,7 @@ export interface CurrentUser {
   avatarUrl: string | null;
   hasPassword: boolean;
   hasGoogle: boolean;
+  hasGithub: boolean;
   emailVerified: boolean;
   isDemo: boolean;
   expiresAt: string | null;
@@ -194,8 +195,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
     }).then((r) => r.user),
-  disconnectGoogle: () =>
-    request<{ user: CurrentUser }>('/api/auth/google', { method: 'DELETE' }).then((r) => r.user),
+  disconnectProvider: (provider: 'google' | 'github') =>
+    request<{ user: CurrentUser }>(`/api/auth/${provider}`, { method: 'DELETE' }).then((r) => r.user),
   logoutAll: () => request<{ ok: true }>('/api/auth/logout-all', { method: 'POST' }),
   deleteAccount: (confirmEmail: string, password?: string) =>
     request<{ ok: true }>('/api/auth/me', { method: 'DELETE', body: JSON.stringify({ confirmEmail, password }) }),
@@ -213,7 +214,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ token, newPassword }),
     }).then((r) => r.user),
-  // Android app: finishes a Google sign-in from the one-time code and the secret the app kept
+  // Android app: finishes a Google or GitHub sign-in from the one-time code and the secret the app kept
   appLogin: (token: string, verifier: string) =>
     request<{ user: CurrentUser }>('/api/auth/app-login', { method: 'POST', body: JSON.stringify({ token, verifier }) }).then(
       (r) => r.user

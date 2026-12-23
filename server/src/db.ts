@@ -29,6 +29,7 @@ async function ensureIndexes(db: Db) {
   await Promise.all([
     db.collection<UserDoc>('users').createIndex({ email: 1 }, { unique: true }),
     db.collection<UserDoc>('users').createIndex({ googleId: 1 }, { unique: true, sparse: true }),
+    db.collection<UserDoc>('users').createIndex({ githubId: 1 }, { unique: true, sparse: true }),
     db.collection<UserDoc>('users').createIndex({ handle: 1 }, { unique: true, sparse: true }),
     db.collection<HackathonDoc>('hackathons').createIndex({ ownerId: 1, createdAt: -1 }),
     db.collection<HackathonDoc>('hackathons').createIndex({ memberIds: 1 }),

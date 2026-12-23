@@ -92,7 +92,7 @@ navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ type?: s
   if (url.origin === window.location.origin) router.navigate(url.pathname + url.search);
 });
 
-// Android app only: back button, links, status bar and Google sign-in (never downloaded on the website)
+// Android app only: back button, links, status bar and Google or GitHub sign-in (never downloaded on the website)
 if (isNativeApp()) import('@/lib/native').then((m) => m.initNative(router));
 
 createRoot(document.getElementById('root')!).render(

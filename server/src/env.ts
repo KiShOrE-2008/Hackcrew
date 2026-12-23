@@ -46,7 +46,7 @@ export const env = {
   // Hosts set PORT in production; in development the API keeps its own port so it never collides with Vite
   port: Number(isProduction ? process.env.PORT : process.env.API_PORT) || 4000,
   isProduction,
-  // Public URL of the app (the Vite dev server in development); used for links in emails and the Google redirect
+  // Public URL of the app (the Vite dev server in development); used for links in emails and the Google and GitHub redirects
   // URI. On Vercel it defaults to the project's production address
   appUrl: (
     process.env.APP_URL ||
@@ -57,6 +57,8 @@ export const env = {
   sessionSecret: process.env.SESSION_SECRET,
   googleClientId: process.env.GOOGLE_CLIENT_ID,
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+  githubClientId: process.env.GITHUB_CLIENT_ID,
+  githubClientSecret: process.env.GITHUB_CLIENT_SECRET,
   // Email: sent through Brevo or Resend when its API key is set, otherwise printed to the server log
   resendApiKey: process.env.RESEND_API_KEY,
   brevoApiKey: process.env.BREVO_API_KEY,
@@ -85,6 +87,8 @@ export const env = {
   // For tests only: a stand-in for Google's token and FCM endpoints, and push endpoints on any host
   fcmApiUrl: (process.env.FCM_API_URL || 'https://fcm.googleapis.com').replace(/\/$/, ''),
   googleTokenUrl: process.env.GOOGLE_TOKEN_URL,
+  // For tests only: a stand-in for github.com's sign-in pages (the API address is GITHUB_API_URL above)
+  githubOauthUrl: (process.env.GITHUB_OAUTH_URL || 'https://github.com').replace(/\/$/, ''),
   allowAnyPushEndpoint: !isProduction && process.env.PUSH_ALLOW_ANY_ENDPOINT === 'true',
   // How often the server itself checks for reminder emails to send; 0 turns the built-in check off
   reminderIntervalMinutes: Number(process.env.REMINDER_INTERVAL_MINUTES ?? 15),

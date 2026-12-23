@@ -22,8 +22,8 @@ Keep every hackathon you have registered for in one place. Hackcrew puts all you
 - **Usernames**: every account has a unique username (like `@kishore-k-v`), chosen at sign-up or made from the name. Sign in with it instead of your email; teammates see it on the team list; it is your public profile address. Change it under **Profile → Details**.
 - **Friends**: add friends by username (they accept or decline), then invite them to any of your teams or projects with one click. You can also invite anyone by typing their username in a Team or People panel: friends get the invitation straight away, anyone else gets a friend request first and the invitation once they accept. Their email is never shown to the team.
 - **Profile links**: GitHub, LinkedIn, LeetCode, Unstop, Devpost, HackerRank, CodeChef, Codeforces, Kaggle, X and a personal website, shown on your public profile.
-- **Accounts**: email and password, or Google. New accounts confirm their email address; forgotten passwords can be reset by email. Each user only sees hackathons they own or were invited to.
-- **Profile page** (click your initials in the header): change your name or password, connect or disconnect Google, sign out of all devices, or permanently delete your account and its hackathons.
+- **Accounts**: email and password, Google, or GitHub. New accounts confirm their email address; forgotten passwords can be reset by email. Each user only sees hackathons they own or were invited to.
+- **Profile page** (click your initials in the header): change your name or password, connect or disconnect Google and GitHub, sign out of all devices, or permanently delete your account and its hackathons.
 - **Demo login**: one click opens a private, sample-filled account that deletes itself after 24 hours (see [Demo login](#demo-login)).
 - **Import**: hackathons saved in the browser by older versions of the app can be imported into an account.
 - **Rate limits**: repeated wrong passwords, mass sign-ups, email floods and scripts hammering the API are slowed down, with a message saying how long to wait. See [Rate limits](#rate-limits).
@@ -31,7 +31,7 @@ Keep every hackathon you have registered for in one place. Hackcrew puts all you
 - **Every screen size**: the same app on phones (from 320px wide), tablets, laptops and large screens, with bigger tap targets on touch screens. See [Screen sizes and browsers](#screen-sizes-and-browsers).
 - **Loading**: a thin bar along the top while pages or data load, and skeletons shaped like the page. Both appear only when there is a noticeable wait, so fast pages never flicker. Pages are downloaded on demand, so the app starts faster.
 - **Installable app**: install Hackcrew on a phone, tablet or computer and open it from the home screen or app list like any other app, full screen, with shortcuts to My tasks, Projects and Friends. It opens even without a connection and tells you when a new version is ready. See [Install as an app](#install-as-an-app).
-- **Android app**: a real Android app (APK for sharing, AAB for Google Play) with its own icon and splash screen. It opens your deployed site, so it always matches the website, and has Android touches: the back button, links opening in the browser, calendar export through the share sheet, and Google sign-in through the phone's browser. See [Android app](#android-app).
+- **Android app**: a real Android app (APK for sharing, AAB for Google Play) with its own icon and splash screen. It opens your deployed site, so it always matches the website, and has Android touches: the back button, links opening in the browser, calendar export through the share sheet, and Google and GitHub sign-in through the phone's browser. See [Android app](#android-app).
 - Light and dark mode follow the system setting.
 
 ## Tech stack
@@ -87,9 +87,11 @@ All variables live in the root `.env.local` and are read only by the server (`se
 | `MONGODB_URI` | Yes | MongoDB connection string, Atlas (`mongodb+srv://…`) or local (`mongodb://127.0.0.1:27017`). |
 | `MONGODB_DB` | No | Database name. Default `hacktrack`. |
 | `SESSION_SECRET` | Yes | Random string of at least 32 characters used to sign session cookies. Generate one with `openssl rand -base64 32`. |
-| `APP_URL` | No | Public address of the app, used to build the Google redirect URI. Default `http://localhost:5173`. |
+| `APP_URL` | No | Public address of the app, used to build the Google and GitHub redirect URIs. Default `http://localhost:5173`. |
 | `GOOGLE_CLIENT_ID` | No | Enables "Continue with Google" together with the secret below. |
 | `GOOGLE_CLIENT_SECRET` | No | See [Google sign-in](#google-sign-in). |
+| `GITHUB_CLIENT_ID` | No | Enables "Continue with GitHub" together with the secret below. |
+| `GITHUB_CLIENT_SECRET` | No | See [GitHub sign-in](#github-sign-in). |
 | `API_PORT` | No | Port of the API server in development. Default `4000`. Vite forwards `/api` requests to it. |
 | `PORT` | No | Port the server listens on in production. Most hosts set it for you. Default `4000`. |
 | `BREVO_API_KEY` | No | Sends email through [Brevo](https://www.brevo.com) (free plan, about 300 emails a day, no domain needed). See [Email](#email). |
@@ -138,7 +140,15 @@ Until these are set, the Google button shows a message saying Google sign-in is 
 
 **Connecting Google to an existing account.** On the profile page, **Connect Google** sends you to Google and back, then links that Google account to the account you are signed in to. Your password keeps working, so you can sign in either way. If the Google account uses the same email as your Hackcrew account, your email also counts as verified. **Disconnect** removes the link again, as long as the account still has a password. A Google account can only be connected to one Hackcrew account.
 
-**Signing in with Google when an account already uses that email.** Password sign-up does not confirm that people own their email address, so Google is treated as the proof. When a Google sign-in uses the email of an account whose email was never verified, the Google user takes that account over: its password and any other Google link are removed, and every session already signed in to it is signed out. This stops anyone from registering someone else's email in advance (and even connecting their own Google account to it) and keeping access once the real owner arrives. An account whose email is verified keeps its existing Google link, and a different Google account cannot claim it.
+**Signing in with Google when an account already uses that email.** Password sign-up does not confirm that people own their email address, so Google is treated as the proof. When a Google sign-in uses the email of an account whose email was never verified, the Google user takes that account over: its password and any Google or GitHub link are removed, and every session already signed in to it is signed out. This stops anyone from registering someone else's email in advance (and even connecting their own Google account to it) and keeping access once the real owner arrives. An account whose email is verified keeps its existing Google link, and a different Google account cannot claim it.
+
+## GitHub sign-in
+
+1. On GitHub, go to **Settings → Developer settings → OAuth Apps → New OAuth App** (https://github.com/settings/developers).
+2. Set **Homepage URL** to `<APP_URL>` and add the redirect URI `<APP_URL>/api/auth/github/callback`. Add the local one too (`http://localhost:5173/api/auth/github/callback`); an OAuth app takes up to 10. Leave wildcard matching and Device Flow off.
+3. Register it, click **Generate a new client secret**, put the client ID and secret in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, and restart the server.
+
+It asks GitHub for `read:user user:email`: the profile, and the email addresses with whether GitHub has verified them. Only the account's **verified primary email** is used, even when it is private on GitHub, so GitHub proves the email the same way Google does, and the rules above (connecting, disconnecting, taking over an unverified account) apply in the same way. A new account made with GitHub gets the GitHub username as its username when it is free, and its GitHub profile link. Disconnecting either provider is allowed while the account still has a password or the other provider.
 
 ## Demo login
 
@@ -154,7 +164,7 @@ This is the easiest way to let a team or judges try the app: deploy it and share
 ## Usernames
 
 - 3–30 letters, numbers and dashes, starting and ending with a letter or number. Stored in lower case, so `Kishore` and `kishore` are the same name. A few words that clash with app pages (such as `admin`, `api` and `me`) are reserved.
-- Chosen at sign-up; the form suggests one from your name. Accounts created with Google or as a demo get one automatically.
+- Chosen at sign-up; the form suggests one from your name. Accounts created with Google or GitHub, or as a demo, get one automatically (GitHub accounts get their GitHub username when it is free).
 - Accounts created before usernames existed get one automatically the next time the server starts (made from the name, with `-2`, `-3`… added when it is taken). The server log says how many it added.
 - Sign in with your email, your username, or `@username`.
 
@@ -299,8 +309,8 @@ Hackcrew runs on **Vercel** (website and API together, no server to keep awake) 
 
 1. In MongoDB Atlas, create a free cluster in **Mumbai (aws ap-south-1)**, a database user, and allow `0.0.0.0/0` under **Network Access** (Vercel has no fixed IP addresses). Copy the connection string.
 2. On [vercel.com](https://vercel.com), **Add New → Project** and import the GitHub repository. Leave the build settings alone: `vercel.json` sets them (`npm ci`, then `npm run vercel-build`).
-3. Under **Environment Variables**, set `MONGODB_URI`, `SESSION_SECRET` (`openssl rand -base64 32`), `CRON_SECRET` (any long random string), `BREVO_API_KEY` and `EMAIL_FROM`, and, for Google sign-in, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. `APP_URL` is optional: it defaults to the project's production address (`https://<project>.vercel.app`); set it if you add your own domain.
-4. Deploy. Then register `https://<your address>/api/auth/google/callback` with Google, and rebuild the Android app with `HACKCREW_URL` set to the same address.
+3. Under **Environment Variables**, set `MONGODB_URI`, `SESSION_SECRET` (`openssl rand -base64 32`), `CRON_SECRET` (any long random string), `BREVO_API_KEY` and `EMAIL_FROM`, and, for Google and GitHub sign-in, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. `APP_URL` is optional: it defaults to the project's production address (`https://<project>.vercel.app`); set it if you add your own domain.
+4. Deploy. Then register `https://<your address>/api/auth/google/callback` with Google and `https://<your address>/api/auth/github/callback` with GitHub, and rebuild the Android app with `HACKCREW_URL` set to the same address.
 
 How it runs there: `npm run vercel-build` builds the site and bundles the Express app into one function (`server/scripts/build-vercel.mjs`, output in `.vercel/output`). Vercel serves the site from its CDN and runs the function for every `/api` request, in the `bom1` (Mumbai) region by default; set `VERCEL_FUNCTION_REGION` to put it next to a database elsewhere. Reminder emails are sent by a Vercel Cron job every day at 08:00 India time (once a day is the free plan's limit; reminders are days apart, so that is enough), which calls `/api/cron/reminders` with `CRON_SECRET`. For more frequent checks, add an outside scheduler such as cron-job.org with the `curl` command below.
 
@@ -320,7 +330,7 @@ Express serves both the API and the built React app from one port, so the app de
 - Set `NODE_ENV=production` (the `start` script does this), `MONGODB_URI`, `SESSION_SECRET` and `APP_URL` on the host.
 - Serve it over **HTTPS**. In production the session cookie is marked `Secure`, so sign-in will not stick over plain HTTP.
 - With Atlas, allow the host's outgoing IP addresses under **Network Access** (or `0.0.0.0/0` if the host has no fixed IP).
-- Register `<APP_URL>/api/auth/google/callback` with Google if you use Google sign-in.
+- Register `<APP_URL>/api/auth/google/callback` with Google and `<APP_URL>/api/auth/github/callback` with GitHub if you use them.
 - Set `BREVO_API_KEY` (or `RESEND_API_KEY`) and `EMAIL_FROM` so verification, reset, invite and reminder emails are delivered.
 - Reminder emails are checked every 15 minutes while the server is running. If your host puts the server to sleep, also set `CRON_SECRET` and have a scheduled job (for example cron-job.org, the host's cron feature or GitHub Actions) call this every 15 minutes (`GET` works too):
 
@@ -379,7 +389,7 @@ What the app adds on top of the website:
 - Links to other sites open in the phone's browser; calendar exports open Android's share sheet (Google Calendar, Drive, …).
 - The status bar follows the light or dark theme.
 - A built-in "Can't reach Hackcrew" screen when there is no connection, which reconnects by itself.
-- **Google sign-in:** Google blocks its sign-in page inside apps, so the app opens it in the phone's browser. When it finishes, the browser hands a one-time code back to the app (`com.hacktrack.app://auth`). The code only works together with a secret the app kept (PKCE), expires after 2 minutes and works once. Connecting Google to an existing account is done on the website.
+- **Google and GitHub sign-in:** Google blocks its sign-in page inside apps, so the app opens it (and GitHub's) in the phone's browser. When it finishes, the browser hands a one-time code back to the app (`com.hacktrack.app://auth`). The code only works together with a secret the app kept (PKCE), expires after 2 minutes and works once. Connecting Google or GitHub to an existing account is done on the website.
 
 ### Build it
 
@@ -396,7 +406,7 @@ The APK is written to `mobile/android/app/build/outputs/apk/debug/app-debug.apk`
 ### Try it before deploying
 
 - **Android emulator:** run `npm run dev`, then build without `HACKCREW_URL`. The app opens `http://10.0.2.2:5173`, which is the emulator's way of reaching your computer.
-- **Phone on the same Wi-Fi:** run `npm run dev:phone` (the normal dev servers, reachable from other devices), find your computer's Wi-Fi address (`ip -4 addr` on Linux, `ipconfig` on Windows), then build with `HACKCREW_URL=http://<that address>:5173 npm run android:build`. Keep `npm run dev:phone` running while you use the app, and keep the phone on the same Wi-Fi. If the phone still can't connect, open `http://<that address>:5173` in the phone's browser: if that fails too, your computer's firewall is blocking port 5173. Plain `http` is allowed only for this kind of testing; always use `https` for real use, and Google sign-in only works on the deployed site.
+- **Phone on the same Wi-Fi:** run `npm run dev:phone` (the normal dev servers, reachable from other devices), find your computer's Wi-Fi address (`ip -4 addr` on Linux, `ipconfig` on Windows), then build with `HACKCREW_URL=http://<that address>:5173 npm run android:build`. Keep `npm run dev:phone` running while you use the app, and keep the phone on the same Wi-Fi. If the phone still can't connect, open `http://<that address>:5173` in the phone's browser: if that fails too, your computer's firewall is blocking port 5173. Plain `http` is allowed only for this kind of testing; always use `https` for real use, and Google and GitHub sign-in only work on the deployed site.
 
 A build without `HACKCREW_URL` only works in the emulator; on a real phone it shows "Can't reach Hackcrew". The build prints a warning when that happens, and the app's offline screen shows the address it tried.
 
@@ -467,7 +477,7 @@ client/
     lib/api.ts              Every request the client makes to the server
     lib/types.ts            Hackathon types shared with the server
     lib/pwa.ts              Service worker registration, install prompt and update notice
-    lib/native.ts           Android app only: back button, links, calendar sharing, status bar, Google sign-in
+    lib/native.ts           Android app only: back button, links, calendar sharing, status bar, Google and GitHub sign-in
   public/
     manifest.webmanifest    App name, icons, colours and shortcuts for installing
     sw.js                   Service worker: offline app shell and updates (production builds only)
@@ -494,9 +504,9 @@ server/
     rate-limit.ts           Rate limits counted in MongoDB, and the overall API limit
     reminders.ts            Finds and sends due reminder emails
     calendar.ts             Builds .ics calendar files
-    google-account.ts       Rules for linking Google accounts
+    oauth-account.ts        Rules for linking Google and GitHub accounts
     usernames.ts            Username rules, suggestions and the start-up backfill
-    routes/auth.ts          Sign up, sign in, email confirmation, password reset, profile, demo, Google
+    routes/auth.ts          Sign up, sign in, email confirmation, password reset, profile, demo, Google, GitHub
     routes/hackathons.ts    Hackathons, tasks, team, team emails, calendar files, My tasks
     routes/invites.ts       Viewing and accepting team invites
     routes/notifications.ts Notifications worked out from deadlines, tasks and team activity
@@ -525,9 +535,12 @@ All endpoints are under `/api`, take and return JSON, and report problems as `{ 
 | `POST` | `/api/auth/logout-all` | Sign out of every device. |
 | `POST` | `/api/auth/demo` | Start a demo session in a new throwaway account. |
 | `GET` | `/api/auth/google` | Start Google sign-in (browser redirect). With `?link=1`, connect Google to the signed-in account instead; with `?app=<PKCE challenge>`, sign in to the Android app. |
-| `DELETE` | `/api/auth/google` | Disconnect Google from your account (only if it also has a password). |
+| `DELETE` | `/api/auth/google` | Disconnect Google from your account (only if it also has a password or GitHub). |
 | `GET` | `/api/auth/google/callback` | Where Google returns after sign-in. |
-| `POST` | `/api/auth/app-login` | Android app: finish a Google sign-in with the one-time `token` from the browser and the app's `verifier`. |
+| `GET` | `/api/auth/github` | Start GitHub sign-in; takes the same `?link=1` and `?app=` options as Google. |
+| `DELETE` | `/api/auth/github` | Disconnect GitHub from your account (only if it also has a password or Google). |
+| `GET` | `/api/auth/github/callback` | Where GitHub returns after sign-in. |
+| `POST` | `/api/auth/app-login` | Android app: finish a Google or GitHub sign-in with the one-time `token` from the browser and the app's `verifier`. |
 | `GET` | `/api/hackathons` | List your hackathons, newest first. |
 | `POST` | `/api/hackathons` | Create a hackathon. |
 | `POST` | `/api/hackathons/import` | Create up to 100 hackathons at once (`{ "hackathons": [...] }`). |
@@ -590,7 +603,7 @@ A hackathon you are not on the team of, or a project you are not on, always retu
 
 ## Data model
 
-- **`users`**: one document per account with email (unique), name, bcrypt password hash and/or Google id, `emailVerified`, `sessionVersion`, username (`handle`, unique, lower case), public profile settings (`profilePublic`, `bio`, `hiddenHackathonIds`, `profileProjectIds`), and for demo accounts `isDemo` and `expiresAt`. Each session cookie records the `sessionVersion` it was issued for, and the server rejects it once that number changes, which is how all of an account's sessions are signed out at once.
+- **`users`**: one document per account with email (unique), name, bcrypt password hash and/or Google and GitHub ids, `emailVerified`, `sessionVersion`, username (`handle`, unique, lower case), public profile settings (`profilePublic`, `bio`, `hiddenHackathonIds`, `profileProjectIds`), and for demo accounts `isDemo` and `expiresAt`. Each session cookie records the `sessionVersion` it was issued for, and the server rejects it once that number changes, which is how all of an account's sessions are signed out at once.
 - **`hackathons`**: one document per hackathon, owned by a user (`ownerId`) and shared with the accounts in `memberIds`, with its tasks, team list, submission links, result and reminder settings embedded. `version` increases on every edit. `remindersSent` records which reminder emails went out. Demo hackathons also carry `expiresAt`. Hackathons saved before these fields existed get defaults when they are read.
 - **`projects`**: one document per project, owned by a user (`ownerId`) and shared with `memberIds` (with who invited each person in `members`), with its cards (`tasks`), milestones, the latest 100 activity lines, invitations not yet answered (`pendingInvites`, each marked `waitingForFriendship` until a friend request is accepted) and the last copy read from GitHub (`github`) embedded. Cards are changed one at a time with targeted updates, so two people moving different cards never overwrite each other. `hackathonId` links it to a hackathon. Demo projects carry `expiresAt`.
 - **`friendships`**: one document per pair of people (`pairKey` is their two ids sorted, unique), `pending` until the other person accepts.
@@ -607,6 +620,9 @@ A hackathon you are not on the team of, or a project you are not on, always retu
 | Changes to `.env.local` have no effect | The server reads it only at startup. Stop `npm run dev` and start it again. |
 | "Google sign-in is not set up yet" | Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, see [Google sign-in](#google-sign-in). |
 | Google shows `redirect_uri_mismatch` | The redirect URI registered with Google must exactly match `<APP_URL>/api/auth/google/callback`. |
+| "GitHub sign-in is not set up yet" | Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, see [GitHub sign-in](#github-sign-in). |
+| GitHub says "The redirect_uri is not associated with this application" | Add `<APP_URL>/api/auth/github/callback` to the OAuth app's redirect URIs. |
+| "Your GitHub account has no verified primary email" | Verify the primary address at github.com/settings/emails, then try again. |
 | Signed in but immediately signed out again in production | The site is served over plain HTTP. Use HTTPS. |
 | Emails do not arrive | Check the server terminal: with `EMAIL_TRANSPORT=log` or no API key they are printed there. Otherwise look for a "was not sent" line with the service's answer. With Brevo, `EMAIL_FROM` must be a verified sender and the API key must be active; also check the recipient's spam folder. With Resend, the sender must be on a verified domain, and `onboarding@resend.dev` only delivers to your own Resend account address. |
 | Reminder emails never arrive | They go only to team members with accounts, only while the hackathon is not submitted, and only once the deadline is within a chosen number of days. If the host sleeps, set up the cron call described under [Deploying](#deploying). |

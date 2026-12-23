@@ -9,6 +9,7 @@ import { ProfileShowcase, type ShowcaseSection } from '@/components/ProfileShowc
 import { ProfileLinks } from '@/components/ProfileLinks';
 import { NotificationSettings } from '@/components/NotificationSettings';
 import { AndroidDownload } from '@/components/AndroidDownload';
+import { GitHubLogo, GoogleLogo } from '@/components/ProviderLogos';
 import { api, type CurrentUser } from '@/lib/api';
 import { isNativeApp } from '@/lib/pwa';
 import { ProfileSettings, ToastMessage } from '@/lib/types';
@@ -16,26 +17,24 @@ import { cleanUsernameInput, formatDate, generateId, getInitials } from '@/lib/u
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : 'Please try again.');
 
-// Results of the Connect Google round trip arrive as ?google=connected or ?error=...
-const GOOGLE_LINK_ERRORS: Record<string, string> = {
+type Provider = 'google' | 'github';
+const PROVIDER_NAMES: Record<Provider, string> = { google: 'Google', github: 'GitHub' };
+
+// Results of the Connect Google / Connect GitHub round trip arrive as ?google=connected, ?github=connected or ?error=...
+const LINK_ERRORS: Record<string, string> = {
   google_not_configured:
     'Google sign-in is not set up on this server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to the server environment.',
   google_in_use: 'That Google account is already connected to a different Hackcrew account.',
   google_already_connected: 'This account is already connected to another Google account. Disconnect it first.',
   google_unverified: 'That Google account has no verified email address, so it cannot be connected.',
   google_failed: 'Connecting Google did not complete. Try again.',
+  github_not_configured:
+    'GitHub sign-in is not set up on this server yet. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to the server environment.',
+  github_in_use: 'That GitHub account is already connected to a different Hackcrew account.',
+  github_already_connected: 'This account is already connected to another GitHub account. Disconnect it first.',
+  github_unverified: 'That GitHub account has no verified primary email address, so it cannot be connected.',
+  github_failed: 'Connecting GitHub did not complete. Try again.',
 };
-
-function GoogleLogo() {
-  return (
-    <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
-      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
-    </svg>
-  );
-}
 
 type Section = 'overview' | 'links' | 'public' | 'notifications' | 'account' | 'danger';
 
@@ -159,16 +158,22 @@ function ProfileCard({
 export default function ProfilePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [googleNotice] = useState(() => {
-    if (searchParams.get('google') === 'connected') return { ok: true, text: 'Google is now connected to your account.' };
+  // The message from a Connect round trip, shown under the sign-in list
+  const [linkNotice] = useState<{ provider: Provider; ok: boolean; text: string } | null>(() => {
+    for (const provider of ['google', 'github'] as const) {
+      if (searchParams.get(provider) === 'connected')
+        return { provider, ok: true, text: `${PROVIDER_NAMES[provider]} is now connected to your account.` };
+    }
     const code = searchParams.get('error');
-    return code ? { ok: false, text: GOOGLE_LINK_ERRORS[code] ?? 'Connecting Google failed. Try again.' } : null;
+    if (!code) return null;
+    const provider: Provider = code.startsWith('github_') ? 'github' : 'google';
+    return { provider, ok: false, text: LINK_ERRORS[code] ?? `Connecting ${PROVIDER_NAMES[provider]} failed. Try again.` };
   });
-  // ?section= keeps the chosen section on reload and in links; Google's round trip lands on the account section
+  // ?section= keeps the chosen section on reload and in links; a Connect round trip lands on the account section
   const requested = searchParams.get('section');
   const section: Section = isSection(requested)
     ? requested
-    : searchParams.get('google') || searchParams.get('error')
+    : searchParams.get('google') || searchParams.get('github') || searchParams.get('error')
       ? 'account'
       : 'overview';
   const showSection = (id: Section) =>
@@ -176,13 +181,14 @@ export default function ProfilePage() {
       (params) => {
         params.set('section', id);
         params.delete('google');
+        params.delete('github');
         params.delete('error');
         return params;
       },
       { replace: true }
     );
   const [profile, setProfile] = useState<ProfileSettings | null>(null);
-  const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState<Provider | null>(null);
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -213,21 +219,28 @@ export default function ProfilePage() {
       .catch(setLoadError);
   }, [reloadKey]);
 
-  // Drop the one-time ?google / ?error parameters so a reload doesn't show the message again
+  // Drop the one-time ?google / ?github / ?error parameters so a reload doesn't show the message again,
+  // staying on the account section where the message is shown
   useEffect(() => {
-    if (searchParams.has('google') || searchParams.has('error')) setSearchParams({}, { replace: true });
+    if (searchParams.has('google') || searchParams.has('github') || searchParams.has('error'))
+      setSearchParams({ section: 'account' }, { replace: true });
   }, [searchParams, setSearchParams]);
 
-  const handleDisconnectGoogle = async () => {
-    if (!confirm('Disconnect Google? You will sign in with your email and password only.')) return;
-    setDisconnecting(true);
+  const handleDisconnect = async (provider: Provider) => {
+    if (!user) return;
+    const name = PROVIDER_NAMES[provider];
+    const remaining = [user.hasPassword && 'your email and password', provider === 'google' ? user.hasGithub && 'GitHub' : user.hasGoogle && 'Google']
+      .filter(Boolean)
+      .join(' or ');
+    if (!confirm(`Disconnect ${name}? You will sign in with ${remaining} from now on.`)) return;
+    setDisconnecting(provider);
     try {
-      setUser(await api.disconnectGoogle());
-      addToast('Google disconnected', 'Sign in with your email and password from now on.');
+      setUser(await api.disconnectProvider(provider));
+      addToast(`${name} disconnected`, `Sign in with ${remaining} from now on.`);
     } catch (err) {
-      addToast('Could not disconnect Google', errorMessage(err), 'alert');
+      addToast(`Could not disconnect ${name}`, errorMessage(err), 'alert');
     } finally {
-      setDisconnecting(false);
+      setDisconnecting(null);
     }
   };
 
@@ -466,7 +479,7 @@ export default function ProfilePage() {
                   <section className="bg-surface border border-rule rounded-2xl px-5 py-5">
                     <h2 className="font-display text-lg font-semibold">Account</h2>
                     <p className="mt-2 text-sm text-ink-2">
-                      Demo accounts have no password or Google sign-in, and are deleted after 24 hours. Create your own
+                      Demo accounts have no password or Google or GitHub sign-in, and are deleted after 24 hours. Create your own
                       account to keep your hackathons.
                     </p>
                   </section>
@@ -496,50 +509,59 @@ export default function ProfilePage() {
                           {user.hasPassword ? 'On' : 'Not set up'}
                         </span>
                       </li>
-                      <li className="flex items-center justify-between gap-4 py-2.5">
-                        <span className="text-ink">Google</span>
-                        {user.hasGoogle ? (
-                          <span className="flex items-center gap-3">
-                            <span className="text-ok font-medium inline-flex items-center gap-1">
-                              <Check className="w-4 h-4" /> Connected
-                            </span>
-                            {user.hasPassword && (
-                              <button
-                                onClick={handleDisconnectGoogle}
-                                disabled={disconnecting}
-                                className="btn btn-ghost text-sm py-1"
-                              >
-                                {disconnecting ? 'Disconnecting…' : 'Disconnect'}
-                              </button>
+                      {(['google', 'github'] as const).map((provider) => {
+                        const name = PROVIDER_NAMES[provider];
+                        const connected = provider === 'google' ? user.hasGoogle : user.hasGithub;
+                        // Another way to sign in must remain, or disconnecting would lock the account out
+                        const canDisconnect = user.hasPassword || (provider === 'google' ? user.hasGithub : user.hasGoogle);
+                        return (
+                          <li key={provider} className="flex items-center justify-between gap-4 py-2.5">
+                            <span className="text-ink">{name}</span>
+                            {connected ? (
+                              <span className="flex items-center gap-3">
+                                <span className="text-ok font-medium inline-flex items-center gap-1">
+                                  <Check className="w-4 h-4" /> Connected
+                                </span>
+                                {canDisconnect && (
+                                  <button
+                                    onClick={() => handleDisconnect(provider)}
+                                    disabled={disconnecting !== null}
+                                    className="btn btn-ghost text-sm py-1"
+                                  >
+                                    {disconnecting === provider ? 'Disconnecting…' : 'Disconnect'}
+                                  </button>
+                                )}
+                              </span>
+                            ) : isNativeApp() ? (
+                              // Linking needs the website's session in the browser, which the app does not share
+                              <span className="text-xs text-ink-3 text-right max-w-[12rem]">
+                                Connect {name} from the Hackcrew website, then use it in the app.
+                              </span>
+                            ) : (
+                              // A full-page navigation: the server sends the browser to the provider and back to this page
+                              <a href={`/api/auth/${provider}?link=1`} className="btn btn-secondary text-sm py-1.5">
+                                {provider === 'google' ? <GoogleLogo /> : <GitHubLogo />}
+                                Connect {name}
+                              </a>
                             )}
-                          </span>
-                        ) : isNativeApp() ? (
-                          // Linking needs the website's session in the browser, which the app does not share
-                          <span className="text-xs text-ink-3 text-right max-w-[12rem]">
-                            Connect Google from the Hackcrew website, then use it in the app.
-                          </span>
-                        ) : (
-                          // A full-page navigation: the server sends the browser to Google and back to this page
-                          <a href="/api/auth/google?link=1" className="btn btn-secondary text-sm py-1.5">
-                            <GoogleLogo />
-                            Connect Google
-                          </a>
-                        )}
-                      </li>
+                          </li>
+                        );
+                      })}
                     </ul>
-                    {googleNotice && (
+                    {linkNotice && (
                       <p
-                        role={googleNotice.ok ? 'status' : 'alert'}
+                        role={linkNotice.ok ? 'status' : 'alert'}
                         className={`mt-2 px-4 py-3 rounded-lg text-sm ${
-                          googleNotice.ok ? 'bg-ok-soft text-ok' : 'bg-danger-soft text-danger'
+                          linkNotice.ok ? 'bg-ok-soft text-ok' : 'bg-danger-soft text-danger'
                         }`}
                       >
-                        {googleNotice.text}
+                        {linkNotice.text}
                       </p>
                     )}
-                    {!user.hasGoogle && (
+                    {(!user.hasGoogle || !user.hasGithub) && (
                       <p className="mt-2 text-xs text-ink-3">
-                        Connect the Google account you use to sign in with one click. Your password keeps working too.
+                        Connect the Google or GitHub account you use to sign in with one click. Your password keeps working
+                        too.
                       </p>
                     )}
 

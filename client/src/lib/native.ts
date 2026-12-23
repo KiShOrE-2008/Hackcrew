@@ -17,6 +17,8 @@ type AppRouter = ReturnType<typeof createBrowserRouter>;
 
 const RETURN_PREFIX = 'com.hacktrack.app://auth';
 const VERIFIER_KEY = 'hacktrack-google-verifier';
+// Which provider the sign-in in the browser is for, so a failure is reported as that provider's
+const PROVIDER_KEY = 'hacktrack-signin-provider';
 
 const base64url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))
@@ -25,31 +27,35 @@ const base64url = (bytes: Uint8Array) =>
     .replace(/=+$/, '');
 
 /**
- * Google does not allow its sign-in page inside apps, so it opens in the phone's browser. The app keeps a
- * secret and sends only its hash; the browser comes back with a one-time code that works only with the secret
+ * Google does not allow its sign-in page inside apps (and GitHub's works better with the browser's saved
+ * sign-in), so it opens in the phone's browser. The app keeps a secret and sends only its hash; the browser
+ * comes back with a one-time code that works only with the secret
  */
-export async function signInWithGoogle() {
+export async function signInInBrowser(provider: 'google' | 'github') {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
   localStorage.setItem(VERIFIER_KEY, verifier);
-  await Browser.open({ url: `${window.location.origin}/api/auth/google?app=${challenge}` });
+  localStorage.setItem(PROVIDER_KEY, provider);
+  await Browser.open({ url: `${window.location.origin}/api/auth/${provider}?app=${challenge}` });
 }
 
-async function finishGoogleSignIn(url: string) {
+async function finishBrowserSignIn(url: string) {
   await Browser.close().catch(() => {});
   const params = new URL(url.replace(RETURN_PREFIX, 'https://app.invalid/auth')).searchParams;
   const verifier = localStorage.getItem(VERIFIER_KEY);
+  const failed = `${localStorage.getItem(PROVIDER_KEY) === 'github' ? 'github' : 'google'}_failed`;
   localStorage.removeItem(VERIFIER_KEY);
+  localStorage.removeItem(PROVIDER_KEY);
   const token = params.get('token');
   if (!token || !verifier) {
-    window.location.href = `/login?error=${encodeURIComponent(params.get('error') ?? 'google_failed')}`;
+    window.location.href = `/login?error=${encodeURIComponent(params.get('error') ?? failed)}`;
     return;
   }
   try {
     await api.appLogin(token, verifier);
     window.location.href = '/dashboard';
   } catch {
-    window.location.href = '/login?error=google_failed';
+    window.location.href = `/login?error=${failed}`;
   }
 }
 
@@ -298,12 +304,12 @@ export function initNative(router: AppRouter) {
   handleLinks();
   matchStatusBar();
   App.addListener('appUrlOpen', ({ url }) => {
-    if (url.startsWith(RETURN_PREFIX)) finishGoogleSignIn(url);
+    if (url.startsWith(RETURN_PREFIX)) finishBrowserSignIn(url);
   });
   // The app may also have been started by the sign-in link itself
   App.getLaunchUrl()
     .then((launch) => {
-      if (launch?.url.startsWith(RETURN_PREFIX)) finishGoogleSignIn(launch.url);
+      if (launch?.url.startsWith(RETURN_PREFIX)) finishBrowserSignIn(launch.url);
     })
     .catch(() => {});
   SplashScreen.hide().catch(() => {});

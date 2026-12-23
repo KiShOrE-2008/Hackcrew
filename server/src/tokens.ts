@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { collections } from './db.js';
 
-// app_login: the one-time code that hands a Google sign-in from the phone's browser back to the Android app
+// app_login: the one-time code that hands a Google or GitHub sign-in from the phone's browser back to the Android app
 export type TokenPurpose = 'verify_email' | 'reset_password' | 'app_login';
 
 export interface TokenDoc {

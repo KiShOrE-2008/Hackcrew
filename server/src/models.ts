@@ -19,11 +19,13 @@ export interface UserDoc {
   email: string;
   name: string;
   passwordHash?: string;
-  // True once the person has proven they own the email (verification link, password reset or Google)
+  // True once the person has proven they own the email (verification link, password reset, Google or GitHub)
   emailVerified?: boolean;
   // Bumped to sign out every existing session for the account
   sessionVersion?: number;
   googleId?: string;
+  // GitHub's numeric account id, as a string
+  githubId?: string;
   avatarUrl?: string;
   // Notifications generated before this time count as read
   notificationsReadAt?: Date;
@@ -188,6 +190,7 @@ export function toPublicUser(user: UserDoc) {
     avatarUrl: user.avatarUrl ?? null,
     hasPassword: Boolean(user.passwordHash),
     hasGoogle: Boolean(user.googleId),
+    hasGithub: Boolean(user.githubId),
     emailVerified: Boolean(user.emailVerified),
     isDemo: Boolean(user.isDemo),
     createdAt: user.createdAt.toISOString(),
