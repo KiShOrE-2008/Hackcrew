@@ -84,6 +84,9 @@ export const env = {
   // Who sends those two emails: firebase, or own (Brevo/Resend). Default: Firebase when it is set up and no
   // email service is
   authEmails: process.env.AUTH_EMAILS,
+  // Telegram bot: the token @BotFather gives. The API address is only changed for tests
+  telegramBotToken: process.env.TELEGRAM_BOT_TOKEN?.trim(),
+  telegramApiUrl: (process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, ''),
   // For tests only: a stand-in for Google's token and FCM endpoints, and push endpoints on any host
   fcmApiUrl: (process.env.FCM_API_URL || 'https://fcm.googleapis.com').replace(/\/$/, ''),
   googleTokenUrl: process.env.GOOGLE_TOKEN_URL,

@@ -150,13 +150,15 @@ export interface PushConfig {
   webPublicKey: string | null;
   // Whether the Android app can get notifications (Firebase is set up)
   app: boolean;
+  // Whether the Telegram bot is set up
+  telegram: boolean;
 }
 
 export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines';
 
 export interface PushSettings {
   prefs: Record<PushTopic, boolean>;
-  devices: { id: string; kind: 'web' | 'fcm'; key: string; label: string; createdAt: string }[];
+  devices: { id: string; kind: 'web' | 'fcm' | 'telegram'; key: string; label: string; createdAt: string }[];
 }
 
 let pushConfigOnce: Promise<PushConfig> | null = null;
@@ -278,6 +280,8 @@ export const api = {
   removePushDevice: (which: { key: string } | { id: string }) => request<{ ok: true }>('/api/push/devices', send('DELETE', which)),
   setPushPrefs: (prefs: Partial<PushSettings['prefs']>) =>
     request<{ prefs: PushSettings['prefs'] }>('/api/push/prefs', send('PATCH', prefs)).then((r) => r.prefs),
+  // A one-time link that opens the Telegram bot and connects the chat to this account
+  telegramLink: () => request<{ url: string; bot: string; minutes: number }>('/api/telegram/link', send('POST')),
   sendTestPush: () => request<{ devices: number; sent: number }>('/api/push/test', send('POST')),
   notifications: () =>
     request<{ notifications: AppNotification[] }>('/api/notifications', { background: true }).then((r) => r.notifications),

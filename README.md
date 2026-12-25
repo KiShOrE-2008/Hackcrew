@@ -18,6 +18,7 @@ Keep every hackathon you have registered for in one place. Hackcrew puts all you
 - **Reminder emails**: everyone on the team with an account is emailed before the submission deadline (7, 3 and 1 days by default, adjustable per hackathon). They stop once it is submitted. **Email the team** sends a status update with progress, open tasks and missing links, plus an optional note.
 - **Notifications**: worked out from your data: deadlines in the coming week, deadlines missed, upcoming key dates, your tasks and project cards that are due, cards someone assigned to you, milestones coming up, being added to a project, and teammates joining.
 - **Device notifications**: deadlines, invitations, teammates joining, friend requests and cards assigned to you arrive on your phone or computer even when Hackcrew is closed, in browsers and in the Android app. Each kind can be switched off. See [Notifications](#notifications).
+- **Telegram bot**: connect a chat to get the same notifications in Telegram and ask it `/deadlines` or `/tasks`. See [Telegram bot](#telegram-bot).
 - **Activity heatmap and public profile**: your profile page shows a year-long heatmap of the days you were taking part in hackathons. You can turn on a public profile at `/u/<your-name>` and share the link: anyone can open it without an account and see the heatmap and the hackathons you choose, with your team role, position (team lead or member), result and prize. See [Public profiles](#public-profiles).
 - **Usernames**: every account has a unique username (like `@kishore-k-v`), chosen at sign-up or made from the name. Sign in with it instead of your email; teammates see it on the team list; it is your public profile address. Change it under **Profile → Details**.
 - **Friends**: add friends by username (they accept or decline), then invite them to any of your teams or projects with one click. You can also invite anyone by typing their username in a Team or People panel: friends get the invitation straight away, anyone else gets a friend request first and the invitation once they accept. Their email is never shown to the team.
@@ -100,6 +101,7 @@ All variables live in the root `.env.local` and are read only by the server (`se
 | `EMAIL_TRANSPORT` | No | `log` prints emails instead of sending them, whatever keys are set. `brevo` or `resend` picks the service when both keys are set (otherwise Brevo wins). |
 | `BREVO_API_URL` | No | Brevo API address. Default `https://api.brevo.com/v3`; only change it for tests. |
 | `REMINDER_INTERVAL_MINUTES` | No | How often the server checks for reminder emails to send. Default `15`; `0` turns the built-in check off. |
+| `TELEGRAM_BOT_TOKEN` | No | Turns on the Telegram bot. See [Telegram bot](#telegram-bot). |
 | `CRON_SECRET` | No | Lets a scheduled job call `POST /api/cron/reminders` (see [Deploying](#deploying)). |
 | `GITHUB_TOKEN` | No | GitHub token used to read project repositories. Without it the server can make 60 GitHub requests an hour; with it, 5,000. It needs no scopes. |
 | `GITHUB_API_URL` | No | GitHub API address. Default `https://api.github.com`; only change it for GitHub Enterprise or tests. |
@@ -266,6 +268,17 @@ Works in Chrome, Edge, Firefox, Samsung Internet, Safari on Mac, and on iPhone/i
 4. Raise the app version, rebuild the APK (`google-services.json` is picked up automatically) and publish it with `npm run android:publish`.
 
 An APK built without `google-services.json` still works, but says notifications need the newer app: the push plugin would crash without Firebase, so the site only uses it in builds that have it (they add `HackcrewPush` to the User-Agent, see `mobile/capacitor.config.ts`).
+
+### Telegram bot
+
+People connect a private chat under **Profile → Notifications → Connect Telegram** and get the same notifications there. The bot also answers `/deadlines` (what is due next), `/tasks` (tasks and cards assigned to you), `/stop` (disconnect) and `/help`.
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather), send `/newbot` and choose a name and username.
+2. Set the token it gives you as `TELEGRAM_BOT_TOKEN` in Vercel and redeploy. It is secret: whoever has it controls the bot.
+
+There is nothing else to register: the first time someone connects, the server points Telegram at `/api/telegram/webhook` and sets the command menu. In development (`APP_URL` not https) the server asks Telegram for messages instead; if the token already belongs to a live site it leaves that alone, so use a second bot for local testing.
+
+The code is in `server/src/telegram.ts` (calls to Telegram) and `server/src/telegram-bot.ts` (commands). A chat is stored as a device in `push_devices`, one per account. The connecting link works once, for 15 minutes. Groups are refused, because one person's tasks would be shown to everyone.
 
 ## Rate limits
 
@@ -564,6 +577,8 @@ All endpoints are under `/api`, take and return JSON, and report problems as `{ 
 | `POST` | `/api/auth/forgot-password` | Email a password reset link (`email`). Always answers the same way. |
 | `POST` | `/api/auth/reset-password` | Set a new password (`token`, `newPassword`) and sign out other devices. |
 | `POST` | `/api/cron/reminders` | Send due reminder emails. Needs `Authorization: Bearer <CRON_SECRET>`. |
+| `POST` | `/api/telegram/link` | A one-time link that connects a Telegram chat to your account. |
+| `POST` | `/api/telegram/webhook` | Where Telegram delivers messages; needs the secret header set when the webhook was registered. |
 | `GET` | `/api/profile/me` | Your profile settings and every hackathon you are on, with which ones are hidden. |
 | `PATCH` | `/api/profile/me` | Change `isPublic`, `handle`, `bio`, `hiddenHackathonIds`, `shownProjectIds` or `links` (platform id to username or URL; empty string removes). |
 | `GET` | `/api/friends` | Your friends and pending requests either way. |

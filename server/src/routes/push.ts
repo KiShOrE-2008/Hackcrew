@@ -30,10 +30,10 @@ const prefsSchema = z
 const prefsOf = (prefs: Partial<Record<string, boolean>> | undefined) =>
   Object.fromEntries(PUSH_TOPICS.map((t) => [t, prefs?.[t] !== false]));
 
-// What the page needs to offer notifications: the browser key, and whether the app can get them
+// What the page needs to offer notifications: the browser key, and whether the app and Telegram can get them
 pushRouter.get('/config', (_req, res) => {
   const ready = pushReady();
-  res.json({ webPublicKey: ready.web ? env.vapidPublicKey : null, app: ready.fcm });
+  res.json({ webPublicKey: ready.web ? env.vapidPublicKey : null, app: ready.fcm, telegram: ready.telegram });
 });
 
 // This person's devices and topics, for the settings

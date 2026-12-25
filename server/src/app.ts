@@ -14,6 +14,7 @@ import { profileRouter } from './routes/profile.js';
 import { friendsRouter } from './routes/friends.js';
 import { projectsRouter } from './routes/projects.js';
 import { pushRouter } from './routes/push.js';
+import { telegramRouter, telegramWebhookRouter } from './routes/telegram.js';
 import { apiRateLimit } from './rate-limit.js';
 import { sharePreview } from './share-preview.js';
 
@@ -25,6 +26,7 @@ if (env.isProduction) app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
+app.use('/api/telegram/webhook', telegramWebhookRouter);
 // An overall cap on API requests; sign-in, sign-up and emails have stricter limits of their own
 app.use('/api', apiRateLimit);
 app.use('/api/auth', authRouter);
@@ -35,6 +37,7 @@ app.use('/api/profile', profileRouter);
 app.use('/api/friends', friendsRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/push', pushRouter);
+app.use('/api/telegram', telegramRouter);
 app.use('/api/cron', cronRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });

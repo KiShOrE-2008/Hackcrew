@@ -2,8 +2,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { collections } from './db.js';
 
+// telegram_link: connects a Telegram chat to an account (telegram-bot.ts)
 // app_login: the one-time code that hands a Google or GitHub sign-in from the phone's browser back to the Android app
-export type TokenPurpose = 'verify_email' | 'reset_password' | 'app_login';
+export type TokenPurpose = 'verify_email' | 'reset_password' | 'app_login' | 'telegram_link';
 
 export interface TokenDoc {
   _id: ObjectId;

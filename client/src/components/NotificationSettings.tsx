@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BellOff, BellRing, Laptop, Smartphone, Trash2 } from 'lucide-react';
+import { Bell, BellOff, BellRing, ExternalLink, Laptop, Send, Smartphone, Trash2 } from 'lucide-react';
 import { api, type PushSettings, type PushTopic } from '@/lib/api';
 import { disablePush, enablePush, pushState, type PushState } from '@/lib/push';
 import { isNativeApp, isIos } from '@/lib/pwa';
@@ -75,17 +75,44 @@ export const NotificationSettings: React.FC<Props> = ({ userId, onToast }) => {
   const [settings, setSettings] = useState<PushSettings | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [telegramReady, setTelegramReady] = useState(false);
+  const [telegramLink, setTelegramLink] = useState<{ url: string; bot: string; minutes: number } | null>(null);
 
   const load = useCallback(() => {
     pushState()
       .then(setState)
       .catch(() => setState('unsupported'));
     api
+      .pushConfig()
+      .then((c) => setTelegramReady(c.telegram))
+      .catch(() => {});
+    api
       .pushSettings()
       .then(setSettings)
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load your notification settings.'));
   }, []);
   useEffect(load, [load]);
+
+  const telegram = settings?.devices.find((d) => d.kind === 'telegram') ?? null;
+  // While the link is open, look for the chat to appear: when the person comes back here, and every few seconds
+  const waiting = telegramLink !== null && !telegram;
+  useEffect(() => {
+    if (!waiting) return;
+    const look = () => {
+      if (document.visibilityState === 'visible') api.pushSettings().then(setSettings).catch(() => {});
+    };
+    const timer = setInterval(look, 4000);
+    document.addEventListener('visibilitychange', look);
+    // The link stops working after this, so stop asking and offer a new one
+    const expire = setTimeout(() => setTelegramLink(null), telegramLink.minutes * 60 * 1000);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(expire);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [waiting, telegramLink]);
+
+  const connectTelegram = () => run('telegram', async () => setTelegramLink(await api.telegramLink()));
 
   const run = async (what: string, action: () => Promise<void>) => {
     setBusy(what);
@@ -142,6 +169,7 @@ export const NotificationSettings: React.FC<Props> = ({ userId, onToast }) => {
 
   const removeDevice = (id: string) =>
     run(`device-${id}`, async () => {
+      setTelegramLink(null);
       await api.removePushDevice({ id });
       setSettings(await api.pushSettings());
       setState(await pushState());
@@ -204,6 +232,39 @@ export const NotificationSettings: React.FC<Props> = ({ userId, onToast }) => {
         )}
       </div>
 
+      {settings && (telegramReady || telegram) && (
+        <div className="mt-3 rounded-xl bg-sunken px-4 py-4 flex flex-wrap items-center gap-x-4 gap-y-3">
+          <span
+            className={`grid place-items-center w-10 h-10 rounded-full shrink-0 ${telegram ? 'bg-ok-soft text-ok' : 'bg-accent-soft text-accent'}`}
+          >
+            <Send className="w-5 h-5" />
+          </span>
+          <p className="flex-1 min-w-[12rem] text-sm text-ink" aria-live="polite">
+            <span className="font-medium">Telegram. </span>
+            {telegram
+              ? 'Connected. Send the bot /deadlines or /tasks to see what is next.'
+              : telegramLink
+                ? `Open @${telegramLink.bot} and press Start. This page updates by itself. The link works for ${telegramLink.minutes} minutes and only for you.`
+                : 'Get the same notifications in a chat, and ask the bot what is due.'}
+          </p>
+          {telegram ? (
+            <button type="button" onClick={() => removeDevice(telegram.id)} disabled={busy !== null} className="btn btn-ghost">
+              Disconnect
+            </button>
+          ) : telegramLink ? (
+            <a href={telegramLink.url} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
+              <ExternalLink className="w-4 h-4" />
+              Open Telegram
+            </a>
+          ) : (
+            <button type="button" onClick={connectTelegram} disabled={busy !== null} className="btn btn-secondary">
+              {busy === 'telegram' ? <Spinner className="w-4 h-4" /> : <Send className="w-4 h-4" />}
+              Connect Telegram
+            </button>
+          )}
+        </div>
+      )}
+
       <h3 className="mt-6 text-sm font-semibold">Tell me about</h3>
       {!settings ? (
         <div className="mt-3">
@@ -229,7 +290,9 @@ export const NotificationSettings: React.FC<Props> = ({ userId, onToast }) => {
           <ul className="mt-2 divide-y divide-rule">
             {settings.devices.map((d) => (
               <li key={d.id} className="flex items-center gap-3 py-3">
-                {d.kind === 'fcm' || /Android|iPhone/.test(d.label) ? (
+                {d.kind === 'telegram' ? (
+                  <Send className="w-4 h-4 text-ink-3 shrink-0" />
+                ) : d.kind === 'fcm' || /Android|iPhone/.test(d.label) ? (
                   <Smartphone className="w-4 h-4 text-ink-3 shrink-0" />
                 ) : (
                   <Laptop className="w-4 h-4 text-ink-3 shrink-0" />

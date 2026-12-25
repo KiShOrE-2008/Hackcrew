@@ -4,6 +4,7 @@ import { describeMongoUri, getDb, isDbUnreachable } from './db.js';
 import { startReminderTimer } from './reminders.js';
 import { backfillUsernames } from './usernames.js';
 import { useFirebaseEmails } from './firebase.js';
+import { startTelegramPolling } from './telegram-bot.js';
 
 app.listen(env.port, () => {
   console.log(`Hackcrew API listening on http://localhost:${env.port}`);
@@ -17,6 +18,7 @@ app.listen(env.port, () => {
           : `Emails are sent through ${env.emailTransport === 'brevo' ? 'Brevo' : 'Resend'} from ${env.emailFrom}.`
       );
       if (useFirebaseEmails()) console.log('Verification and password reset emails are sent by Firebase.');
+      void startTelegramPolling();
       startReminderTimer(env.reminderIntervalMinutes);
       backfillUsernames()
         .then((count) => count && console.log(`Gave ${count} existing ${count === 1 ? 'account' : 'accounts'} a username.`))

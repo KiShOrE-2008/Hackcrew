@@ -1,8 +1,8 @@
 /*
  * Notifications on people's devices, even when Hackcrew is closed: Web Push for browsers (and the installed web
- * app), Firebase Cloud Messaging for the Android app, which cannot receive Web Push.
+ * app), Firebase Cloud Messaging for the Android app, which cannot receive Web Push, and a connected Telegram chat.
  *
- * Each browser or phone that turned notifications on is one device document. notify() sends to all of a
+ * Each browser, phone or chat that turned notifications on is one device document. notify() sends to all of a
  * person's devices for the topics they have left on, and forgets devices the push service says are gone.
  * It never throws and gives up on slow services, so the action that triggered it still answers quickly.
  */
@@ -11,6 +11,7 @@ import { ObjectId } from 'mongodb';
 import { collections } from './db.js';
 import { env } from './env.js';
 import { googleAccessToken } from './firebase.js';
+import { sendTelegram } from './telegram.js';
 
 export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines';
 export const PUSH_TOPICS: PushTopic[] = ['friends', 'invites', 'tasks', 'deadlines'];
@@ -28,8 +29,8 @@ export interface PushMessage {
 export interface PushDeviceDoc {
   _id: ObjectId;
   userId: ObjectId;
-  kind: 'web' | 'fcm';
-  // The browser's push endpoint, or the app's FCM token; unique
+  kind: 'web' | 'fcm' | 'telegram';
+  // The browser's push endpoint, the app's FCM token, or "telegram:<chat id>"; unique
   key: string;
   // Web push only: the browser's encryption keys
   keys?: { p256dh: string; auth: string };
@@ -42,6 +43,7 @@ export interface PushDeviceDoc {
 export const pushReady = () => ({
   web: Boolean(env.vapidPublicKey && env.vapidPrivateKey),
   fcm: Boolean(env.firebaseServiceAccount),
+  telegram: Boolean(env.telegramBotToken),
 });
 
 const SEND_TIMEOUT_MS = 5000;
@@ -153,7 +155,8 @@ async function sendFcm(device: PushDeviceDoc, message: PushMessage): Promise<'se
  */
 export async function notify(userIds: ObjectId[], message: PushMessage, options: { ignorePrefs?: boolean } = {}): Promise<number> {
   const ready = pushReady();
-  if (userIds.length === 0 || (!ready.web && !ready.fcm)) return 0;
+  const kinds = (['web', 'fcm', 'telegram'] as const).filter((k) => ready[k]);
+  if (userIds.length === 0 || kinds.length === 0) return 0;
   try {
     const { users, pushDevices } = await collections();
     const wanted = await users
@@ -164,9 +167,9 @@ export async function notify(userIds: ObjectId[], message: PushMessage, options:
       .toArray();
     if (wanted.length === 0) return 0;
     const devices = await pushDevices
-      .find({ userId: { $in: wanted.map((u) => u._id) }, kind: { $in: [...(ready.web ? ['web' as const] : []), ...(ready.fcm ? ['fcm' as const] : [])] } })
+      .find({ userId: { $in: wanted.map((u) => u._id) }, kind: { $in: kinds } })
       .toArray();
-    const results = await Promise.all(devices.map((d) => (d.kind === 'web' ? sendWeb(d, message) : sendFcm(d, message))));
+    const results = await Promise.all(devices.map((d) => (d.kind === 'web' ? sendWeb(d, message) : d.kind === 'fcm' ? sendFcm(d, message) : sendTelegram(d.key, message))));
     const gone = devices.filter((_, i) => results[i] === 'gone').map((d) => d._id);
     const sent = devices.filter((_, i) => results[i] === 'sent').map((d) => d._id);
     await Promise.all([
