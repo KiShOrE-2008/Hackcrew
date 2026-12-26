@@ -87,9 +87,9 @@ export const ProjectPanel: React.FC<Props> = ({ hackathon, onToast }) => {
             },
           }}
           onClose={() => setCreating(false)}
-          onSubmit={async (details, { addTeammates }) => {
+          onSubmit={async (details, options) => {
             try {
-              const project = await api.createProject({ ...details, addTeammates });
+              const project = await api.createProject({ ...details, ...options });
               navigate(`/projects/${project.id}`);
               return true;
             } catch (err) {

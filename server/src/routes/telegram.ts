@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { env } from '../env.js';
 import { hit, tooMany } from '../rate-limit.js';
-import { botUsername, ensureWebhook, webhookSecret } from '../telegram.js';
+import { botUsername, ensureWebhook, TelegramError, webhookSecret } from '../telegram.js';
 import { handleUpdate } from '../telegram-bot.js';
 import { issueToken } from '../tokens.js';
 
@@ -45,7 +45,15 @@ telegramRouter.post('/link', async (_req, res) => {
     [bot] = await Promise.all([botUsername(), ensureWebhook()]);
   } catch (err) {
     console.error('Telegram setup failed:', err instanceof Error ? err.message : err);
-    res.status(502).json({ error: 'Telegram did not answer. Try again in a moment.' });
+    // 401 and 404 are how Telegram answers a token it does not know
+    const refused = err instanceof TelegramError && (err.code === 401 || err.code === 404);
+    res.status(502).json({
+      error: refused
+        ? 'Telegram does not accept the bot token set on this server. Copy it again from @BotFather.'
+        : err instanceof TelegramError
+          ? `Telegram refused the bot setup: ${err.message}`
+          : 'Telegram did not answer. Try again in a moment.',
+    });
     return;
   }
   const token = await issueToken(userId, 'telegram_link', LINK_MINUTES * 60 * 1000);

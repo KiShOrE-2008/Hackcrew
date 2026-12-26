@@ -8,6 +8,7 @@ import { ToastContainer } from '@/components/ToastContainer';
 import { ProfileShowcase, type ShowcaseSection } from '@/components/ProfileShowcase';
 import { ProfileLinks } from '@/components/ProfileLinks';
 import { NotificationSettings } from '@/components/NotificationSettings';
+import { GitHubRepoAccess } from '@/components/GitHubRepoAccess';
 import { AndroidDownload } from '@/components/AndroidDownload';
 import { GitHubLogo, GoogleLogo } from '@/components/ProviderLogos';
 import { api, type CurrentUser } from '@/lib/api';
@@ -615,6 +616,8 @@ export default function ProfilePage() {
                     )}
                   </section>
                 )}
+
+                {!user.isDemo && <GitHubRepoAccess />}
 
                 <AndroidDownload card="Android app" />
 

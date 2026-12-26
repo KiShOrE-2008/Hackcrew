@@ -1,3 +1,4 @@
+import type { GitHubConnection } from './github-app.js';
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import type {
@@ -41,6 +42,8 @@ export interface UserDoc {
   links?: Record<string, string>;
   // Device notifications switched off by topic (friends, invites, tasks, deadlines); missing means on
   notificationPrefs?: Partial<Record<'friends' | 'invites' | 'tasks' | 'deadlines', boolean>>;
+  // Repositories shared through the GitHub App; separate from signing in with GitHub
+  githubRepos?: GitHubConnection;
   // Demo accounts are throwaway: MongoDB deletes them (and their hackathons) at expiresAt
   isDemo?: boolean;
   expiresAt?: Date;
@@ -109,7 +112,17 @@ export interface ProjectDoc {
   // Newest last, capped so the document stays small
   activity: ProjectActivity[];
   // The last snapshot read from the GitHub repository in links.repoUrl
-  github?: Omit<ProjectGitHub, 'url' | 'syncedAt'> & { syncedAt: Date | null };
+  github?: Omit<ProjectGitHub, 'url' | 'syncedAt' | 'private' | 'live'> & {
+    syncedAt: Date | null;
+    // Missing on snapshots from before repositories could be connected
+    private?: boolean;
+    live?: boolean;
+    // Set when it was read through someone's connection, to match GitHub's messages to projects
+    repoId?: number;
+    installationId?: number;
+  };
+  // Who picked the repository from their connected GitHub; it is read with their access while they are on the project
+  repoLinkedBy?: ObjectId;
   createdAt: Date;
   updatedAt: Date;
   expiresAt?: Date;

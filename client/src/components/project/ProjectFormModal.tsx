@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { api, type ProjectDetails } from '@/lib/api';
-import { HackathonView, ProjectStatus } from '@/lib/types';
+import { GitHubRepoChoice, HackathonView, ProjectStatus } from '@/lib/types';
 import { PROJECT_STATUSES, PROJECT_STATUS_META, fromDateInput, parseTechStack, toDateInput } from '@/lib/project';
+import { GitHubRepoPicker } from './GitHubRepoPicker';
 import { Modal } from './Modal';
 
 interface Props {
@@ -9,7 +10,7 @@ interface Props {
   project?: (ProjectDetails & { id: string }) | null;
   initial?: Partial<ProjectDetails>;
   onClose: () => void;
-  onSubmit: (details: ProjectDetails, options: { addTeammates: boolean }) => Promise<boolean>;
+  onSubmit: (details: ProjectDetails, options: { addTeammates: boolean; connectRepo: boolean }) => Promise<boolean>;
 }
 
 const LINK_FIELDS: { key: keyof ProjectDetails['links']; label: string; placeholder: string }[] = [
@@ -33,6 +34,8 @@ export const ProjectFormModal: React.FC<Props> = ({ project, initial, onClose, o
   const [description, setDescription] = useState(start.description ?? '');
   const [links, setLinks] = useState({ repoUrl: '', demoUrl: '', videoUrl: '', deckUrl: '', ...start.links });
   const [hackathons, setHackathons] = useState<HackathonView[]>([]);
+  // Set when the code link was picked from the person's own GitHub, not typed
+  const [pickedUrl, setPickedUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -46,6 +49,30 @@ export const ProjectFormModal: React.FC<Props> = ({ project, initial, onClose, o
 
   const linked = hackathons.find((h) => h.id === hackathonId);
   const joinedTeammates = linked ? linked.operatives.filter((o) => o.userId && o.id !== `op-${o.userId}`).length : 0;
+
+  // A new project starts from the repository's details, without replacing anything already typed
+  const pickRepo = (repo: GitHubRepoChoice) => {
+    setPickedUrl(repo.url);
+    setLinks((l) => ({ ...l, repoUrl: repo.url, demoUrl: l.demoUrl || (isEdit ? '' : repo.homepage) }));
+    if (isEdit) return;
+    setTitle((v) => v || repo.name);
+    setTagline((v) => v || repo.description.slice(0, 160));
+    api
+      .gitHubLanguages(repo)
+      .catch(() => (repo.language ? [repo.language] : []))
+      .then((languages) => setTechStack((v) => v || languages.join(', ')));
+  };
+  const picker = (
+    <GitHubRepoPicker
+      // A link carried over from a hackathon was not picked here, so it is not shown as connected
+      value={isEdit || pickedUrl ? links.repoUrl : ''}
+      onPick={pickRepo}
+      onClear={() => {
+        setPickedUrl(null);
+        setLinks((l) => ({ ...l, repoUrl: '' }));
+      }}
+    />
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,7 +95,10 @@ export const ProjectFormModal: React.FC<Props> = ({ project, initial, onClose, o
           deckUrl: links.deckUrl.trim(),
         },
       },
-      { addTeammates: !isEdit && addTeammates && joinedTeammates > 0 }
+      {
+        addTeammates: !isEdit && addTeammates && joinedTeammates > 0,
+        connectRepo: pickedUrl !== null && pickedUrl === links.repoUrl.trim(),
+      }
     );
     setBusy(false);
     if (ok) onClose();
@@ -78,6 +108,7 @@ export const ProjectFormModal: React.FC<Props> = ({ project, initial, onClose, o
     <Modal title={isEdit ? 'Edit project' : 'New project'} onClose={onClose} size="lg">
       <form onSubmit={handleSubmit} className="px-6 py-6 space-y-6">
         <div className="space-y-4">
+          {!isEdit && picker}
           <div>
             <label htmlFor="pf-title" className="field-label">
               Project name
@@ -195,6 +226,7 @@ export const ProjectFormModal: React.FC<Props> = ({ project, initial, onClose, o
             </div>
             <fieldset className="pt-6 border-t border-rule">
               <legend className="text-sm font-semibold text-ink mb-3">Links</legend>
+              <div className="mb-4">{picker}</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {LINK_FIELDS.map((f) => (
                   <div key={f.key}>

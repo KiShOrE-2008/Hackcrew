@@ -22,6 +22,7 @@
     "test:screens": "playwright test",
     "android:sync": "npm run sync -w mobile",
     "android:build": "npm run build:debug -w mobile",
+    "android:release": "npm run build:release -w mobile",
     "android:publish": "npm run publish-apk -w mobile",
     "android:open": "npm run open -w mobile"
   },

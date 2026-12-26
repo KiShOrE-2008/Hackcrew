@@ -42,6 +42,16 @@ function parseServiceAccount(raw: string | undefined): ServiceAccount | null {
   }
 }
 
+/** GITHUB_APP_PRIVATE_KEY as the downloaded .pem file's text (line breaks may be written as \\n), or base64-encoded */
+function parsePrivateKey(raw: string | undefined) {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  const pem = value.startsWith('-----') ? value.replace(/\\n/g, '\n') : Buffer.from(value, 'base64').toString('utf8');
+  if (pem.includes('PRIVATE KEY-----')) return pem;
+  console.error('GITHUB_APP_PRIVATE_KEY could not be read; connecting GitHub repositories is off.');
+  return undefined;
+}
+
 export const env = {
   // Hosts set PORT in production; in development the API keeps its own port so it never collides with Vite
   port: Number(isProduction ? process.env.PORT : process.env.API_PORT) || 4000,
@@ -71,6 +81,12 @@ export const env = {
   // GitHub API for project repositories. A token is optional: it raises the limit from 60 to 5,000 requests an hour
   githubApiUrl: (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''),
   githubToken: process.env.GITHUB_TOKEN,
+  // GitHub App (optional): lets people pick their own repositories, private ones included. Not the sign-in OAuth app
+  githubAppSlug: process.env.GITHUB_APP_SLUG?.trim(),
+  githubAppClientId: process.env.GITHUB_APP_CLIENT_ID?.trim(),
+  githubAppClientSecret: process.env.GITHUB_APP_CLIENT_SECRET?.trim(),
+  githubAppPrivateKey: parsePrivateKey(process.env.GITHUB_APP_PRIVATE_KEY),
+  githubAppWebhookSecret: process.env.GITHUB_APP_WEBHOOK_SECRET?.trim(),
   // Web push (browsers): a VAPID key pair, made once with `npx web-push generate-vapid-keys`
   vapidPublicKey: process.env.VAPID_PUBLIC_KEY,
   vapidPrivateKey: process.env.VAPID_PRIVATE_KEY,

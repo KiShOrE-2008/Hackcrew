@@ -104,6 +104,8 @@ All variables live in the root `.env.local` and are read only by the server (`se
 | `TELEGRAM_BOT_TOKEN` | No | Turns on the Telegram bot. See [Telegram bot](#telegram-bot). |
 | `CRON_SECRET` | No | Lets a scheduled job call `POST /api/cron/reminders` (see [Deploying](#deploying)). |
 | `GITHUB_TOKEN` | No | GitHub token used to read project repositories. Without it the server can make 60 GitHub requests an hour; with it, 5,000. It needs no scopes. |
+| `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | No | Turn on picking repositories from a connected GitHub, private ones included. See [GitHub repositories](#github-repositories). |
+| `GITHUB_APP_WEBHOOK_SECRET` | No | Lets GitHub report pushes and merges as they happen, so projects update without a refresh. |
 | `GITHUB_API_URL` | No | GitHub API address. Default `https://api.github.com`; only change it for GitHub Enterprise or tests. |
 
 ### Email
@@ -152,6 +154,34 @@ Until these are set, the Google button shows a message saying Google sign-in is 
 
 It asks GitHub for `read:user user:email`: the profile, and the email addresses with whether GitHub has verified them. Only the account's **verified primary email** is used, even when it is private on GitHub, so GitHub proves the email the same way Google does, and the rules above (connecting, disconnecting, taking over an unverified account) apply in the same way. A new account made with GitHub gets the GitHub username as its username when it is free, and its GitHub profile link. Disconnecting either provider is allowed while the account still has a password or the other provider.
 
+## GitHub repositories
+
+A **GitHub App** (separate from the sign-in OAuth app above) lets people pick their repositories for projects. They choose on GitHub which ones to share.
+
+1. Open [this prefilled form](https://github.com/settings/apps/new?name=Hackcrew&url=https%3A%2F%2Fhack-crew.vercel.app&callback_urls[]=https%3A%2F%2Fhack-crew.vercel.app%2Fapi%2Fgithub%2Fcallback&request_oauth_on_install=true&public=true&webhook_active=true&webhook_url=https%3A%2F%2Fhack-crew.vercel.app%2Fapi%2Fgithub%2Fwebhook&contents=read&metadata=read&pull_requests=read&events[]=push&events[]=pull_request). For another address, replace `hack-crew.vercel.app` in it. App names are unique on GitHub, so you may need a different name.
+2. It should show: callback URL `<APP_URL>/api/github/callback`; **Request user authorization (OAuth) during installation** on; webhook active with URL `<APP_URL>/api/github/webhook`; repository permissions **Contents**, **Metadata** and **Pull requests** all read-only; events **Push** and **Pull request**; installable on **any account**.
+3. Type a **webhook secret** (`openssl rand -hex 32`) and create the app.
+4. On the app's page, copy the **Client ID**, click **Generate a new client secret**, and under **Private keys** click **Generate a private key**, which downloads a `.pem` file.
+5. Set the variables and redeploy:
+
+| Variable | Value |
+| --- | --- |
+| `GITHUB_APP_SLUG` | The last part of the app's public address, `github.com/apps/<slug>` |
+| `GITHUB_APP_CLIENT_ID` | Client ID |
+| `GITHUB_APP_CLIENT_SECRET` | Client secret |
+| `GITHUB_APP_PRIVATE_KEY` | The `.pem` file's text, or that file base64-encoded on one line (`base64 -w0 file.pem`) |
+| `GITHUB_APP_WEBHOOK_SECRET` | The webhook secret from step 3 |
+
+For local development register a second app with `http://localhost:5173` addresses and the webhook off (GitHub cannot reach your computer).
+
+How access works:
+
+- GitHub has no permission for commits alone: reading them needs **Contents: read**, which would also allow reading code. Hackcrew only requests details, languages, commits and pull requests.
+- No GitHub token is stored. Someone's own token is used once when they connect, to learn which repositories are theirs. After that the app makes one-hour tokens limited to the repository being read.
+- A private repository is read only when someone on the project picked it from their own GitHub. A link alone is never enough, so nobody can use a teammate's access. Everyone on the project then sees its description, commit messages and pull request titles. Its link is left off public profiles.
+- In an organisation, only repositories the person can open are listed, and their access is checked again at each read.
+- Disconnecting (Profile → Account and sign-in), leaving the project, or removing the app on GitHub ends the access. What was read from private repositories is cleared.
+
 ## Demo login
 
 **Try the demo, no account needed** on the login page creates a private, throwaway account filled with three sample hackathons and a sample project (ReviewPilot) linked to the first one. Their dates are relative to today, so one is always due in 4 days, one in 12, and one is finished.
@@ -195,7 +225,7 @@ Deleting a hackathon keeps its projects but unlinks them. Deleting your account 
 
 ### GitHub
 
-Set a project's **Code repository** link (Edit) to a public GitHub repository, such as `https://github.com/you/project`, and the project page shows:
+Pick a repository with **Choose from GitHub** in the New project or Edit form (needs the [GitHub App](#github-repositories)), or set the project's **Code repository** link (Edit) to a public one, such as `https://github.com/you/project`. The project page shows:
 
 - stars, language, default branch and last push;
 - the latest commits on the default branch;
@@ -203,7 +233,7 @@ Set a project's **Code repository** link (Edit) to a public GitHub repository, s
 
 Open a card and pick its **Pull request**. When that pull request is merged, the card moves to Done and the activity log says so, written as "GitHub". Linking a pull request that is already merged finishes the card straight away.
 
-The repository is read when the project page opens (if the last read is more than five minutes old) and when someone clicks **Refresh**, at most once every 30 seconds per project. Private repositories are not supported. Without `GITHUB_TOKEN` the whole server shares GitHub's limit of 60 requests an hour, and each read uses three, so set a token if many people use the app.
+The repository is read when the project page opens (if the last read is more than five minutes old) and when someone clicks **Refresh**, at most once every 30 seconds per project. A repository picked from someone's connected GitHub also updates by itself on every push and pull request. Private repositories work only when picked that way. For public links, without `GITHUB_TOKEN` the whole server shares GitHub's limit of 60 requests an hour, and each read uses three, so set a token if many people use the app.
 
 ## Profile links
 
@@ -399,6 +429,7 @@ What the app adds on top of the website:
 
 - Its own launcher icon (including Android's adaptive and round shapes) and a splash screen.
 - The Android back button closes an open dialog, goes back a page, or leaves the app from the first page.
+- Hackcrew links tapped in other apps open in the app. See [Links that open in the app](#links-that-open-in-the-app).
 - Links to other sites open in the phone's browser; calendar exports open Android's share sheet (Google Calendar, Drive, …).
 - The status bar follows the light or dark theme.
 - A built-in "Can't reach Hackcrew" screen when there is no connection, which reconnects by itself.
@@ -433,39 +464,51 @@ To publish a new version:
 2. Build it for the deployed site, then publish it:
 
    ```bash
-   HACKCREW_URL=https://hack-crew.vercel.app npm run android:build
+   HACKCREW_URL=https://hack-crew.vercel.app npm run android:release
    npm run android:publish
    ```
 
    `android:publish` copies the APK to `client/public/download/hackcrew.apk` with `hackcrew.json` (version, size, date) next to it, and refuses a build that does not open an `https` site.
 3. Commit both files and deploy. The download is served with the Android package type, is never cached by the app's offline support, and is checked for a newer build on every download.
 
-The published APK is a debug build signed with this computer's debug key, which is fine for sharing directly. Updates install over the old app only when they are signed with the same key, so build new versions on the same computer (or switch to the release signing below and publish the release APK instead). Each version adds about 4 MB to the git history; for many versions, attaching the APK to a GitHub release is lighter.
+The published APK is signed with the release key (next section). Updates install over the old app only when they are signed with the same key. Version 1.2 and older were signed with a debug key, so people who have one of those uninstall it once before installing 1.3 or newer. Each version adds a few MB to the git history; for many versions, attaching the APK to a GitHub release is lighter.
+
+### The signing key
+
+`mobile/android/hackcrew-release.jks` is the key and `mobile/android/keystore.properties` holds its password. Both are git-ignored: **back up both files somewhere safe and private.** Without them nobody can update the app; everyone would have to uninstall and install a new one. To make a key for a new project:
+
+```bash
+keytool -genkeypair -keystore mobile/android/hackcrew-release.jks -alias hackcrew -keyalg RSA -keysize 4096 -validity 10950
+```
+
+and write `keystore.properties`:
+
+```
+storeFile=hackcrew-release.jks
+storePassword=...
+keyAlias=hackcrew
+keyPassword=...
+```
+
+### Links that open in the app
+
+With the app installed (1.3 or newer, Android 12 or newer for the automatic check), tapping a Hackcrew link in another app opens that page in the app instead of the browser. Two things must agree:
+
+- `client/public/.well-known/assetlinks.json` on the site names the app and the SHA-256 fingerprint of its signing key. If the key changes, or Google Play signs the app (Play Console → App integrity shows that key), add that fingerprint.
+- The `autoVerify` link filter in `AndroidManifest.xml` lists the pages. A new top-level page needs a line there and a new app version. `/api`, `/login` and `/download` are left out so Google and GitHub sign-in in the browser are not interrupted; for the same reason those sign-ins return through `/login?next=`.
+
+Android checks the site when the app is installed, so deploy the site first. To see the result: `adb shell pm get-app-links com.hacktrack.app` should say `verified`. Some apps show links in their own built-in browser first, and typing the address in a browser always stays there.
 
 ### Publish on Google Play
 
-1. Create an upload key once and keep it safe (losing it means you cannot update the app):
+1. Set up the signing key as above; it serves as the upload key.
+2. Raise `versionCode` (and `versionName`) in `mobile/android/app/build.gradle` for every upload, then run:
 
    ```bash
-   keytool -genkey -v -keystore mobile/android/hackcrew-upload.jks -alias hackcrew -keyalg RSA -keysize 2048 -validity 10000
+   HACKCREW_URL=https://your-hackcrew-site.example.com npm run android:release
    ```
 
-2. Create `mobile/android/keystore.properties` (git-ignored, like the key itself):
-
-   ```
-   storeFile=hackcrew-upload.jks
-   storePassword=...
-   keyAlias=hackcrew
-   keyPassword=...
-   ```
-
-3. Raise `versionCode` (and `versionName`) in `mobile/android/app/build.gradle` for every upload, then run:
-
-   ```bash
-   HACKCREW_URL=https://your-hackcrew-site.example.com npm run build:release -w mobile
-   ```
-
-4. Upload `mobile/android/app/build/outputs/bundle/release/app-release.aab` in the [Google Play Console](https://play.google.com/console) (a one-time $25 developer account). A signed APK for sharing directly is in `outputs/apk/release/`.
+3. Upload `mobile/android/app/build/outputs/bundle/release/app-release.aab` in the [Google Play Console](https://play.google.com/console) (a one-time $25 developer account). A signed APK for sharing directly is in `outputs/apk/release/`.
 
 To change the icon or splash screen, edit the SVGs in `mobile/assets/` and run `sh mobile/assets/generate.sh` (needs ImageMagick).
 

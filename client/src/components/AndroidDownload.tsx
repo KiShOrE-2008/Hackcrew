@@ -88,6 +88,10 @@ export const AndroidDownload: React.FC<Props> = ({ tone = 'default', card }) => 
             Google Play Protect may say it does not recognise the app, because it is not from the Play Store. Choose
             Install anyway.
           </li>
+          <li>
+            Have version 1.2 or older? Uninstall it first, just this once, or Android refuses the new one. Your account
+            and everything in it are kept online.
+          </li>
           <li>Open Hackcrew and sign in. Already installed? Installing again updates it and keeps you signed in.</li>
         </ol>
       </details>

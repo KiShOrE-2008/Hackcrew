@@ -9,6 +9,7 @@ import { currentUserId, requireUser, sessionUserId } from '../auth-middleware.js
 import { toHackathonDocs, toPublicUser, type UserDoc } from '../models.js';
 import { buildSampleHackathons, buildSampleProject } from '../sample-data.js';
 import { linkOAuthToUser, signInWithOAuthProfile, type OAuthProfile, type OAuthProvider } from '../oauth-account.js';
+import { forgetGitHubConnection } from '../github-app.js';
 import { env } from '../env.js';
 import { sendMail } from '../mailer.js';
 import { passwordResetEmail, verificationEmail } from '../emails.js';
@@ -543,6 +544,7 @@ authRouter.delete('/me', requireUser('Not signed in'), async (req, res) => {
     { $pull: { memberIds: user._id, operatives: { invitedUserId: hex } }, $inc: { version: 1 } }
   );
   await projects.deleteMany({ ownerId: user._id });
+  await forgetGitHubConnection(user._id);
   // Off other projects, with their cards left unassigned
   await projects.updateMany(
     { memberIds: user._id },
@@ -699,6 +701,12 @@ function providerConfig(provider: OAuthProvider) {
   return { ...setup, clientId: setup.clientId, clientSecret: setup.clientSecret, redirectUri: `${env.appUrl}/api/auth/${provider}/callback` };
 }
 
+/**
+ * Back to a page of the site after Google or GitHub, by way of /login, which forwards signed-in people. Going there
+ * directly would make phones with the Android app open it (App Links) while the sign-in happened in the browser
+ */
+const siteReturn = (path: string) => `/login?next=${encodeURIComponent(path)}`;
+
 // Starts a provider's flow: sign-in, with ?link=1 connecting it to the signed-in account, or with
 // ?app=<PKCE challenge> signing in to the Android app (which opened this in the phone's browser)
 const startOAuth = (provider: OAuthProvider) => async (req: Request, res: Response) => {
@@ -707,7 +715,8 @@ const startOAuth = (provider: OAuthProvider) => async (req: Request, res: Respon
   const config = providerConfig(provider);
   if (!config) {
     if (appChallenge) return returnToApp(res, { error: `${provider}_not_configured` });
-    res.redirect(`${linking ? '/profile' : '/login'}?error=${provider}_not_configured`);
+    const error = `error=${provider}_not_configured`;
+    res.redirect(linking ? siteReturn(`/profile?${error}`) : `/login?${error}`);
     return;
   }
 
@@ -755,7 +764,7 @@ const finishOAuth = (provider: OAuthProvider) => async (req: Request, res: Respo
   const fail = (reason: string) => {
     res.clearCookie(cookie.name, { path: cookie.path });
     if (appChallenge) return returnToApp(res, { error: reason });
-    res.redirect(`${linkUserId ? '/profile' : '/login'}?error=${reason}`);
+    res.redirect(linkUserId ? siteReturn(`/profile?error=${reason}`) : `/login?error=${reason}`);
   };
 
   const config = providerConfig(provider);
@@ -793,7 +802,7 @@ const finishOAuth = (provider: OAuthProvider) => async (req: Request, res: Respo
       const linked = await linkOAuthToUser(provider, userId, profile);
       if ('error' in linked) return fail(linked.error);
       res.clearCookie(cookie.name, { path: cookie.path });
-      res.redirect(`/profile?${provider}=connected`);
+      res.redirect(siteReturn(`/profile?${provider}=connected`));
       return;
     }
 
@@ -809,7 +818,7 @@ const finishOAuth = (provider: OAuthProvider) => async (req: Request, res: Respo
 
     await createSession(res, result.user);
     res.clearCookie(cookie.name, { path: cookie.path });
-    res.redirect('/dashboard');
+    res.redirect(siteReturn('/dashboard'));
   } catch (err) {
     console.error(err);
     fail(`${provider}_failed`);

@@ -75,7 +75,8 @@ async function profileProjects(user: UserDoc, hackathonList: ProfileHackathon[])
     tagline: d.tagline,
     status: d.status,
     techStack: d.techStack,
-    repoUrl: d.links?.repoUrl ?? '',
+    // Not a private repository's name, nor one that has not been read yet and may be private
+    repoUrl: d.github?.private || (d.repoLinkedBy && !d.github) ? '' : (d.links?.repoUrl ?? ''),
     demoUrl: d.links?.demoUrl ?? '',
     hackathonTitle: d.hackathonId ? (hackathonTitles.get(d.hackathonId.toHexString()) ?? null) : null,
     position: d.ownerId.equals(user._id) ? 'Owner' : 'Collaborator',

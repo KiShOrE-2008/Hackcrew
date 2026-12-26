@@ -1,20 +1,27 @@
 /*
- * Puts the APK that `npm run android:build` made on the website, as /download/hackcrew.apk, with
+ * Puts the signed APK that `npm run android:release` made on the website, as /download/hackcrew.apk, with
  * hackcrew.json next to it (version, size, date) for the download buttons. Commit both and deploy.
  * Refuses an APK built without an https HACKCREW_URL: that one only works on your own Wi-Fi or in the emulator.
+ * Also refuses one without release signing: phones could not update to it, and links would not open in it.
  */
-import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const mobile = fileURLToPath(new URL('../', import.meta.url));
-const apk = `${mobile}android/app/build/outputs/apk/debug/app-debug.apk`;
+const apk = `${mobile}android/app/build/outputs/apk/release/app-release.apk`;
 const outDir = fileURLToPath(new URL('../../client/public/download/', import.meta.url));
 
 const built = JSON.parse(readFileSync(`${mobile}android/app/src/main/assets/capacitor.config.json`, 'utf8'));
 const site = built.server?.url ?? '';
 if (!site.startsWith('https://')) {
   console.error(`The last build opens ${site || 'no site'}, which other people cannot reach.`);
-  console.error('Build it for the deployed site first:  HACKCREW_URL=https://your-site npm run android:build');
+  console.error('Build it for the deployed site first:  HACKCREW_URL=https://your-site npm run android:release');
+  process.exit(1);
+}
+// Gradle names it app-release-unsigned.apk when keystore.properties is missing
+if (!existsSync(apk)) {
+  console.error('There is no signed release build. Set up mobile/android/keystore.properties (see README), then:');
+  console.error('  HACKCREW_URL=https://your-site npm run android:release');
   process.exit(1);
 }
 

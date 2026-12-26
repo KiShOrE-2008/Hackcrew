@@ -27,12 +27,12 @@
   --warn: #9a5c00;
   --warn-soft: #fbedd3;
   --scrim: rgba(24, 33, 58, 0.35);
-  /* Activity heatmap: one hue, light to dark; 0 is an empty day */
+  /* Activity heatmap: one hue, light to dark in even steps; 0 is an empty day */
   --heat-0: #e6e8e3;
-  --heat-1: #c9d0f6;
-  --heat-2: #8e9de9;
-  --heat-3: #5065d6;
-  --heat-4: #2236a8;
+  --heat-1: #aeb9f3;
+  --heat-2: #7b8de6;
+  --heat-3: #4a5fd2;
+  --heat-4: #22349f;
   color-scheme: light;
 }
 
@@ -59,12 +59,13 @@
     --warn: #f0b44c;
     --warn-soft: #33281a;
     --scrim: rgba(0, 0, 0, 0.55);
-    /* In dark mode more activity is brighter, chosen against the dark surface */
-    --heat-0: #232833;
-    --heat-1: #2b3566;
-    --heat-2: #3e51b3;
-    --heat-3: #6a80f2;
-    --heat-4: #b4c0ff;
+    /* In dark mode more activity is brighter, chosen against the dark surface. Even steps of lightness, so one
+       hackathon (the usual case) stands out clearly from an empty day */
+    --heat-0: #262b36;
+    --heat-1: #34459a;
+    --heat-2: #4b62d6;
+    --heat-3: #7d92f8;
+    --heat-4: #c2ccff;
     color-scheme: dark;
   }
 }

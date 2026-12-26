@@ -16,35 +16,65 @@ export function parseGitHubRepo(url: string | undefined | null) {
   return `${owner}/${name.replace(/\.git$/i, '')}`;
 }
 
-export class GitHubError extends Error {}
+export class GitHubError extends Error {
+  constructor(
+    message: string,
+    readonly status = 0
+  ) {
+    super(message);
+  }
+  /** The repository or installation is not there for us (any more), as opposed to GitHub having a bad moment */
+  get gone() {
+    return this.status === 404 || this.status === 422;
+  }
+}
+
+export const NOT_READABLE =
+  'Repository not found. If it is private, someone who can open it has to pick it from their connected GitHub (Edit → Choose from GitHub).';
 
 /** Links from the API are shown as-is, so only github.com pages are kept */
 const githubPage = (url: string, fallback: string) => (url.startsWith('https://github.com/') ? url : fallback);
 
-async function call<T>(path: string): Promise<T> {
+interface CallOptions {
+  // Whose access to use; the server's optional GITHUB_TOKEN otherwise
+  token?: string;
+  method?: 'GET' | 'POST';
+  body?: object;
+}
+
+export async function githubCall<T>(path: string, { token = env.githubToken, method = 'GET', body }: CallOptions = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${env.githubApiUrl}${path}`, {
+      method,
       headers: {
         Accept: 'application/vnd.github+json',
         'User-Agent': 'Hackcrew',
         'X-GitHub-Api-Version': '2022-11-28',
-        ...(env.githubToken ? { Authorization: `Bearer ${env.githubToken}` } : {}),
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
+      ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(8000),
     });
   } catch {
     throw new GitHubError('GitHub could not be reached. Try again in a minute.');
   }
-  if (res.status === 404) throw new GitHubError('Repository not found. Hackcrew can only read public repositories.');
+  if (res.status === 404) throw new GitHubError(NOT_READABLE, 404);
   if (res.status === 403 || res.status === 429) {
-    throw new GitHubError('GitHub is limiting requests right now. Try again later (the server owner can set GITHUB_TOKEN to raise the limit).');
+    throw new GitHubError(
+      token === env.githubToken
+        ? 'GitHub is limiting requests right now. Try again later (the server owner can set GITHUB_TOKEN to raise the limit).'
+        : 'GitHub refused this read or is limiting requests right now. Try again later.',
+      res.status
+    );
   }
-  if (!res.ok) throw new GitHubError(`GitHub answered with an error (${res.status}). Try again later.`);
+  if (!res.ok) throw new GitHubError(`GitHub answered with an error (${res.status}). Try again later.`, res.status);
   return (await res.json()) as T;
 }
 
 interface RawRepo {
+  private: boolean;
   description: string | null;
   default_branch: string;
   stargazers_count: number;
@@ -59,7 +89,7 @@ interface RawCommit {
   commit: { message: string; author: { name: string; date: string } | null };
   author: { login: string } | null;
 }
-interface RawPull {
+export interface RawPull {
   number: number;
   title: string;
   state: 'open' | 'closed';
@@ -69,14 +99,36 @@ interface RawPull {
   user: { login: string } | null;
 }
 
-/** Repository details, the latest commits on the default branch and the most recently updated pull requests */
-export async function readRepository(repo: string): Promise<Pick<ProjectGitHub, 'info' | 'commits' | 'pulls'>> {
-  const [info, commits, pulls] = await Promise.all([
-    call<RawRepo>(`/repos/${repo}`),
-    call<RawCommit[]>(`/repos/${repo}/commits?per_page=8`),
-    call<RawPull[]>(`/repos/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=30`),
+export const toPull = (p: RawPull): GitHubPull => ({
+  number: p.number,
+  title: p.title.slice(0, 200),
+  state: p.merged_at ? 'merged' : p.state,
+  author: p.user?.login ?? 'unknown',
+  updatedAt: p.updated_at,
+  mergedAt: p.merged_at,
+  url: githubPage(p.html_url, 'https://github.com'),
+});
+
+/**
+ * Repository details, the latest commits on the default branch and the most recently updated pull requests.
+ * Without a token from someone's connection only public repositories are read, even if GITHUB_TOKEN could open more
+ */
+export async function readRepository(
+  repo: string,
+  token?: string
+): Promise<Pick<ProjectGitHub, 'info' | 'commits' | 'pulls' | 'private'>> {
+  const info = await githubCall<RawRepo>(`/repos/${repo}`, { token });
+  if (info.private && !token) throw new GitHubError(NOT_READABLE, 404);
+  const [commits, pulls] = await Promise.all([
+    githubCall<RawCommit[]>(`/repos/${repo}/commits?per_page=8`, { token }).catch((err) => {
+      // How GitHub answers for a repository with nothing in it yet
+      if (err instanceof GitHubError && err.status === 409) return [];
+      throw err;
+    }),
+    githubCall<RawPull[]>(`/repos/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=30`, { token }),
   ]);
   return {
+    private: info.private,
     info: {
       description: info.description ?? '',
       defaultBranch: info.default_branch,
@@ -95,16 +147,6 @@ export async function readRepository(repo: string): Promise<Pick<ProjectGitHub, 
         url: githubPage(c.html_url, `https://github.com/${repo}/commit/${c.sha}`),
       })
     ),
-    pulls: pulls.map(
-      (p): GitHubPull => ({
-        number: p.number,
-        title: p.title.slice(0, 200),
-        state: p.merged_at ? 'merged' : p.state,
-        author: p.user?.login ?? 'unknown',
-        updatedAt: p.updated_at,
-        mergedAt: p.merged_at,
-        url: githubPage(p.html_url, `https://github.com/${repo}/pull/${p.number}`),
-      })
-    ),
+    pulls: pulls.map(toPull),
   };
 }

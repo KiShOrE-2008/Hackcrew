@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.hacktrack.app",
+      "sha256_cert_fingerprints": [
+        "8A:0D:4E:AC:E0:4A:01:5E:A5:90:7C:8D:9E:02:25:7F:CD:C5:47:62:A8:F6:2B:5B:F0:B0:1C:70:77:49:57:E7"
+      ]
+    }
+  }
+]

@@ -12,6 +12,7 @@ import { notificationsRouter } from './routes/notifications.js';
 import { cronRouter } from './routes/cron.js';
 import { profileRouter } from './routes/profile.js';
 import { friendsRouter } from './routes/friends.js';
+import { githubRouter, githubWebhookRouter } from './routes/github.js';
 import { projectsRouter } from './routes/projects.js';
 import { pushRouter } from './routes/push.js';
 import { telegramRouter, telegramWebhookRouter } from './routes/telegram.js';
@@ -23,6 +24,7 @@ export const app = express();
 app.disable('x-powered-by');
 // Hosting platforms put a proxy in front of the app; trust it so req.ip is the visitor's address
 if (env.isProduction) app.set('trust proxy', 1);
+app.use('/api/github/webhook', githubWebhookRouter);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
@@ -36,6 +38,7 @@ app.use('/api/notifications', notificationsRouter);
 app.use('/api/profile', profileRouter);
 app.use('/api/friends', friendsRouter);
 app.use('/api/projects', projectsRouter);
+app.use('/api/github', githubRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/telegram', telegramRouter);
 app.use('/api/cron', cronRouter);
@@ -51,6 +54,8 @@ const clientDist = fileURLToPath(new URL('../../client/dist/', import.meta.url))
 if (env.isProduction && existsSync(clientDist)) {
   app.use(
     express.static(clientDist, {
+      // .well-known/assetlinks.json, which lets the Android app open links to this site
+      dotfiles: 'allow',
       setHeaders(res, filePath) {
         // Built code has the content hash in its name, so it never changes; everything else (the page, sw.js,
         // the manifest) is checked on every load so a new deploy reaches people straight away

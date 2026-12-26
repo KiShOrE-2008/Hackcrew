@@ -1,6 +1,8 @@
 import {
   AppNotification,
   FriendsOverview,
+  GitHubAccess,
+  GitHubRepoChoice,
   HackathonView,
   Milestone,
   MyProjectTask,
@@ -339,9 +341,10 @@ export const api = {
       `/api/projects${hackathonId ? `?hackathonId=${encodeURIComponent(hackathonId)}` : ''}`
     ).then((r) => r.projects),
   getProject: (id: string) => request<{ project: ProjectView }>(projectUrl(id)).then(projectOf),
-  createProject: (details: Partial<ProjectDetails> & { title: string; addTeammates?: boolean }) =>
+  // connectRepo: the code link was picked from your connected GitHub, so it is read with your access
+  createProject: (details: Partial<ProjectDetails> & { title: string; addTeammates?: boolean; connectRepo?: boolean }) =>
     request<{ project: ProjectView }>('/api/projects', send('POST', details)).then(projectOf),
-  updateProject: (id: string, changes: Partial<ProjectDetails>) =>
+  updateProject: (id: string, changes: Partial<ProjectDetails> & { connectRepo?: boolean }) =>
     request<{ project: ProjectView }>(projectUrl(id), send('PATCH', changes)).then(projectOf),
   deleteProject: (id: string) => request<{ ok: true }>(projectUrl(id), send('DELETE')),
   addProjectTask: (id: string, task: Partial<TaskFields> & { title: string }) =>
@@ -380,6 +383,13 @@ export const api = {
       ...send('POST'),
       background: true,
     }),
+  gitHubAccess: () => request<GitHubAccess>('/api/github'),
+  gitHubRepos: () => request<{ repos: GitHubRepoChoice[] }>('/api/github/repos').then((r) => r.repos),
+  gitHubLanguages: (repo: GitHubRepoChoice) =>
+    request<{ languages: string[] }>(`/api/github/repos/${repo.id}/languages?name=${encodeURIComponent(repo.fullName)}`).then(
+      (r) => r.languages
+    ),
+  disconnectGitHubRepos: () => request<{ ok: true }>('/api/github', send('DELETE')),
   myProjectTasks: () => request<{ tasks: MyProjectTask[] }>('/api/projects/my-tasks').then((r) => r.tasks),
 
   getInvite: (token: string) =>

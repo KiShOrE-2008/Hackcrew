@@ -1,5 +1,5 @@
 import React from 'react';
-import { ExternalLink, GitCommitHorizontal, GitPullRequest, RefreshCw, Star } from 'lucide-react';
+import { ExternalLink, GitCommitHorizontal, GitPullRequest, Lock, RefreshCw, Star } from 'lucide-react';
 import { GitHubPull, ProjectView } from '@/lib/types';
 import { timeAgo } from '@/lib/project';
 
@@ -17,7 +17,7 @@ const PULL_STATE: Record<GitHubPull['state'], { label: string; tone: string }> =
   closed: { label: 'Closed', tone: 'bg-sunken text-ink-3' },
 };
 
-/** Latest commits and pull requests from the project's public GitHub repository */
+/** Latest commits and pull requests from the project's GitHub repository */
 export const GitHubPanel: React.FC<Props> = ({ project, now, syncing, onSync, onEdit }) => {
   const gh = project.github;
 
@@ -28,11 +28,11 @@ export const GitHubPanel: React.FC<Props> = ({ project, now, syncing, onSync, on
           GitHub
         </h2>
         <p className="mt-1 text-sm text-ink-2">
-          Add the project's public GitHub repository as its code link to see recent commits and pull requests here. Link a
+          Add the project's GitHub repository to see recent commits and pull requests here. Link a
           card to a pull request and it moves to Done when the pull request is merged.
         </p>
         <button onClick={onEdit} className="btn btn-secondary text-sm mt-3">
-          Add repository link
+          Add repository
         </button>
       </section>
     );
@@ -60,9 +60,15 @@ export const GitHubPanel: React.FC<Props> = ({ project, now, syncing, onSync, on
             {gh.repo}
             <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           </a>
+          {gh.private && (
+            <span className="ml-2 inline-flex items-center gap-1 text-xs text-ink-3">
+              <Lock className="w-3 h-3" aria-hidden="true" />
+              Private
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
-          {gh.syncedAt && <span className="text-xs text-ink-3">Updated {timeAgo(gh.syncedAt, now)}</span>}
+          {gh.syncedAt && <span className="text-xs text-ink-3">{gh.live ? 'Live · updated' : 'Updated'} {timeAgo(gh.syncedAt, now)}</span>}
           <button onClick={onSync} disabled={syncing} className="btn btn-secondary text-sm py-1" aria-label="Refresh from GitHub">
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
             {syncing ? 'Refreshing…' : 'Refresh'}

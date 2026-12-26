@@ -2,13 +2,16 @@ import { Router, type Response } from 'express';
 import { ObjectId, type Filter } from 'mongodb';
 import { z } from 'zod';
 import { collections } from '../db.js';
+import { env } from '../env.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { accessFilter, isoDate, link, type ProjectDoc, type UserDoc } from '../models.js';
 import { areFriends, friendsOf, sendFriendRequest } from './friends.js';
 import { GitHubError, parseGitHubRepo, readRepository } from '../github.js';
+import { githubAppReady, repositoryAccess } from '../github-app.js';
 import { notify, notifyUser } from '../push.js';
 import type {
   BoardColumn,
+  GitHubPull,
   Milestone,
   MyProjectTask,
   ProjectActivity,
@@ -86,6 +89,10 @@ const detailFields = {
   targetDate: optionalDate,
 };
 
+// The code link was picked from the sender's connected GitHub, so read it with their access. Never assumed from the
+// link alone: a teammate could have put someone else's private repository there to have it read for them
+const connectRepo = z.boolean().optional();
+
 const createSchema = z.object({
   title: detailFields.title,
   tagline: detailFields.tagline.default(''),
@@ -98,8 +105,9 @@ const createSchema = z.object({
   targetDate: optionalDate.default(null),
   // Adds the linked hackathon's teammates who have joined with an account as collaborators
   addTeammates: z.boolean().default(false),
+  connectRepo,
 });
-const updateSchema = z.object(detailFields).partial().refine(nonEmpty, 'Nothing to change');
+const updateSchema = z.object({ ...detailFields, connectRepo }).partial().refine(nonEmpty, 'Nothing to change');
 
 const taskFields = {
   title: z.string().trim().min(1, 'Give the task a title').max(300),
@@ -191,6 +199,8 @@ function githubOf(doc: ProjectDoc): ProjectGitHub | null {
   return {
     repo,
     url: `https://github.com/${repo}`,
+    private: snapshot?.private ?? false,
+    live: snapshot?.live ?? false,
     syncedAt: snapshot?.syncedAt?.toISOString() ?? null,
     error: snapshot?.error ?? null,
     info: snapshot?.info ?? null,
@@ -480,7 +490,7 @@ projectsRouter.post('/', async (req, res) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) return badRequest(res, parsed.error);
   const actor = await currentActor(res);
-  const { addTeammates, hackathonId, ...fields } = parsed.data;
+  const { addTeammates, connectRepo: picked, hackathonId, ...fields } = parsed.data;
 
   const hackathon = hackathonId ? await accessibleHackathon(hackathonId, actor._id) : null;
   if (hackathonId && !hackathon) {
@@ -503,6 +513,7 @@ projectsRouter.post('/', async (req, res) => {
     pendingInvites: teammates.map((t) => ({ userId: t._id, invitedBy: actor._id, invitedAt: now, waitingForFriendship: false })),
     ...fields,
     hackathonId: hackathon?._id ?? null,
+    ...(picked && fields.links.repoUrl ? { repoLinkedBy: actor._id } : {}),
     tasks: [],
     milestones: [],
     activity,
@@ -536,8 +547,12 @@ projectsRouter.patch('/:id', async (req, res) => {
   const current = await projects.findOne(filter);
   if (!current) return notFound(res);
 
-  const { hackathonId, ...fields } = parsed.data;
+  const { hackathonId, connectRepo: picked, ...fields } = parsed.data;
   const set: Partial<ProjectDoc> = { ...fields, updatedAt: new Date() };
+  // A new or newly picked repository starts afresh, read with the access of whoever picked it
+  const repoChanged = fields.links !== undefined && (picked === true || fields.links.repoUrl !== (current.links?.repoUrl ?? ''));
+  const connected = repoChanged && picked && fields.links!.repoUrl !== '';
+  if (connected) set.repoLinkedBy = actor._id;
   if (hackathonId !== undefined) {
     if (hackathonId === null) set.hackathonId = null;
     else if (!current.hackathonId?.equals(hackathonId)) {
@@ -565,7 +580,11 @@ projectsRouter.patch('/:id', async (req, res) => {
 
   const doc = await projects.findOneAndUpdate(
     filter,
-    { $set: set, ...(history.length ? { $push: logged(...history) } : {}) },
+    {
+      $set: set,
+      ...(repoChanged ? { $unset: { github: '' as const, ...(connected ? {} : { repoLinkedBy: '' as const }) } } : {}),
+      ...(history.length ? { $push: logged(...history) } : {}),
+    },
     { returnDocument: 'after' }
   );
   if (!doc) return notFound(res);
@@ -755,10 +774,101 @@ projectsRouter.delete('/:id/tasks/:taskId', async (req, res) => {
 
 // --- GitHub -------------------------------------------------------------------
 
+/** The repository read with the access of whoever connected it, while they are on the project; otherwise as anyone could */
+async function readLinked(doc: ProjectDoc, repo: string) {
+  if (doc.repoLinkedBy && githubAppReady() && teamIds(doc).has(doc.repoLinkedBy.toHexString())) {
+    const { users } = await collections();
+    const linker = await users.findOne({ _id: doc.repoLinkedBy }, { projection: { githubRepos: 1 } });
+    const access = linker?.githubRepos && (await repositoryAccess(linker.githubRepos, repo));
+    if (access) {
+      const { token, repoId, installationId } = access;
+      return { ...(await readRepository(repo, token)), repoId, installationId, live: Boolean(env.githubAppWebhookSecret) };
+    }
+  }
+  return { ...(await readRepository(repo)), live: false };
+}
+
 /**
- * Reads the linked public GitHub repository: details, latest commits and pull requests. Cards linked to a
- * pull request that has been merged move to Done. Answers with the cached copy if it was read moments ago
+ * Reads the linked GitHub repository: details, latest commits and pull requests. Cards linked to a pull request that
+ * has been merged move to Done. `news` is a pull request GitHub just told us about, which its lists may not show yet
  */
+export async function syncRepository(current: ProjectDoc, news?: GitHubPull): Promise<{ doc: ProjectDoc; finished: number }> {
+  const github = githubOf(current);
+  if (!github) return { doc: current, finished: 0 };
+  const { projects } = await collections();
+  // Skipped if the link or its owner changed while GitHub was answering
+  const unchanged: Filter<ProjectDoc> = {
+    _id: current._id,
+    'links.repoUrl': current.links.repoUrl,
+    repoLinkedBy: current.repoLinkedBy ?? { $exists: false },
+  };
+  const latest = async () => (await projects.findOne({ _id: current._id })) ?? current;
+
+  let snapshot: Awaited<ReturnType<typeof readLinked>>;
+  try {
+    snapshot = await readLinked(current, github.repo);
+  } catch (err) {
+    if (!(err instanceof GitHubError)) throw err;
+    // Keep what was read before and remember why this attempt failed, unless access to a private repository ended
+    const lost = github.private && err.gone;
+    const doc = await projects.findOneAndUpdate(
+      unchanged,
+      {
+        $set: {
+          github: {
+            repo: github.repo,
+            private: github.private,
+            live: github.live && !lost,
+            ...(current.github?.repoId && !lost
+              ? { repoId: current.github.repoId, installationId: current.github.installationId }
+              : {}),
+            syncedAt: new Date(),
+            error: err.message,
+            info: lost ? null : github.info,
+            commits: lost ? [] : github.commits,
+            pulls: lost ? [] : github.pulls,
+          },
+        },
+      },
+      { returnDocument: 'after' }
+    );
+    return { doc: doc ?? (await latest()), finished: 0 };
+  }
+
+  if (news) {
+    const listed = snapshot.pulls.find((p) => p.number === news.number);
+    if (!listed || listed.updatedAt < news.updatedAt) {
+      snapshot.pulls = [news, ...snapshot.pulls.filter((p) => p.number !== news.number)];
+    }
+  }
+  const merged = new Map(snapshot.pulls.filter((p) => p.state === 'merged').map((p) => [p.number, p]));
+  const finished = current.tasks.filter((t) => t.pullRequest && t.column !== 'done' && merged.has(t.pullRequest));
+  const set: Record<string, unknown> = { github: { repo: github.repo, syncedAt: new Date(), error: null, ...snapshot } };
+  finished.forEach((t, i) => {
+    set[`tasks.$[c${i}].column`] = 'done';
+    set[`tasks.$[c${i}].completedAt`] = merged.get(t.pullRequest!)!.mergedAt ?? new Date().toISOString();
+  });
+  if (finished.length) set.updatedAt = new Date();
+  const doc = await projects.findOneAndUpdate(
+    {
+      ...unchanged,
+      // GitHub's messages and an open page can both get here for the same merge: only the first finishes the cards
+      ...(finished.length
+        ? { $and: finished.map((t) => ({ tasks: { $elemMatch: { id: t.id, pullRequest: t.pullRequest, column: { $ne: 'done' as const } } } })) }
+        : {}),
+    },
+    {
+      $set: set,
+      ...(finished.length
+        ? { $push: logged(...finished.map((t) => githubEntry(`moved ${quote(t.title)} to Done: pull request #${t.pullRequest} was merged`))) }
+        : {}),
+    },
+    { ...(finished.length ? { arrayFilters: finished.map((t, i) => ({ [`c${i}.id`]: t.id })) } : {}), returnDocument: 'after' }
+  );
+  return doc ? { doc, finished: finished.length } : { doc: await latest(), finished: 0 };
+}
+
+// Reads the repository again, or answers with the cached copy if it was read moments ago
 projectsRouter.post('/:id/github/sync', async (req, res) => {
   const filter = accessibleById(req.params.id, res);
   if (!filter) return notFound(res);
@@ -774,52 +884,8 @@ projectsRouter.post('/:id/github/sync', async (req, res) => {
     res.json({ project: await fullView(current, currentUserId(res)) });
     return;
   }
-
-  let snapshot: Pick<ProjectGitHub, 'info' | 'commits' | 'pulls'>;
-  try {
-    snapshot = await readRepository(github.repo);
-  } catch (err) {
-    if (!(err instanceof GitHubError)) throw err;
-    // Keep what was read before, and remember why this attempt failed
-    const doc = await projects.findOneAndUpdate(
-      filter,
-      {
-        $set: {
-          github: {
-            repo: github.repo,
-            syncedAt: new Date(),
-            error: err.message,
-            info: github.info,
-            commits: github.commits,
-            pulls: github.pulls,
-          },
-        },
-      },
-      { returnDocument: 'after' }
-    );
-    res.json({ project: await fullView(doc ?? current, currentUserId(res)) });
-    return;
-  }
-
-  const merged = new Map(snapshot.pulls.filter((p) => p.state === 'merged').map((p) => [p.number, p]));
-  const finished = current.tasks.filter((t) => t.pullRequest && t.column !== 'done' && merged.has(t.pullRequest));
-  const set: Record<string, unknown> = { github: { repo: github.repo, syncedAt: new Date(), error: null, ...snapshot } };
-  finished.forEach((t, i) => {
-    set[`tasks.$[c${i}].column`] = 'done';
-    set[`tasks.$[c${i}].completedAt`] = merged.get(t.pullRequest!)!.mergedAt ?? new Date().toISOString();
-  });
-  if (finished.length) set.updatedAt = new Date();
-  const doc = await projects.findOneAndUpdate(
-    filter,
-    {
-      $set: set,
-      ...(finished.length
-        ? { $push: logged(...finished.map((t) => githubEntry(`moved ${quote(t.title)} to Done: pull request #${t.pullRequest} was merged`))) }
-        : {}),
-    },
-    { arrayFilters: finished.map((t, i) => ({ [`c${i}.id`]: t.id })), returnDocument: 'after' }
-  );
-  res.json({ project: await fullView(doc ?? current, currentUserId(res)), finished: finished.length });
+  const { doc, finished } = await syncRepository(current);
+  res.json({ project: await fullView(doc, currentUserId(res)), finished });
 });
 
 // --- Milestones ---------------------------------------------------------------

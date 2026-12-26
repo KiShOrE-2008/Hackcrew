@@ -78,6 +78,16 @@ async function shareCalendar(href: string) {
   }
 }
 
+/** A Hackcrew link tapped in another app (WhatsApp, email, Telegram): go to its page */
+function openSiteLink(link: string, router: AppRouter) {
+  const url = new URL(link);
+  if (url.origin !== window.location.origin) return;
+  const { location } = router.state;
+  const to = url.pathname + url.search + url.hash;
+  // Tapping the link of the page already open should not add a second copy for the back button
+  router.navigate(to, { replace: to === location.pathname + location.search + location.hash });
+}
+
 /** Links to other sites open in the phone's browser; calendar files go to the share sheet */
 function handleLinks() {
   document.addEventListener(
@@ -303,14 +313,11 @@ export function initNative(router: AppRouter) {
   handlePushNotifications(router);
   handleLinks();
   matchStatusBar();
+  // Also reports, once, the link that started the app. App.getLaunchUrl() would repeat that link every time the
+  // page reloads, so it is not used
   App.addListener('appUrlOpen', ({ url }) => {
     if (url.startsWith(RETURN_PREFIX)) finishBrowserSignIn(url);
+    else openSiteLink(url, router);
   });
-  // The app may also have been started by the sign-in link itself
-  App.getLaunchUrl()
-    .then((launch) => {
-      if (launch?.url.startsWith(RETURN_PREFIX)) finishBrowserSignIn(launch.url);
-    })
-    .catch(() => {});
   SplashScreen.hide().catch(() => {});
 }

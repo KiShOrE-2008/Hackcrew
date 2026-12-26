@@ -242,10 +242,36 @@ export interface GitHubPull {
 }
 
 /** What Hackcrew last read from the project's public GitHub repository */
+/** A repository someone can pick from their connected GitHub */
+export interface GitHubRepoChoice {
+  id: number;
+  name: string;
+  // "owner/name"
+  fullName: string;
+  url: string;
+  description: string;
+  homepage: string;
+  private: boolean;
+  language: string | null;
+  pushedAt: string | null;
+}
+
+/** Which GitHub accounts the signed-in person shares repositories from */
+export interface GitHubAccess {
+  // Off when the server has no GitHub App, and for demo accounts
+  available: boolean;
+  login: string | null;
+  accounts: { name: string; isOrganization: boolean }[];
+}
+
 export interface ProjectGitHub {
   // "owner/name", taken from the project's code repository link
   repo: string;
   url: string;
+  // Read through the GitHub App from someone's private repository
+  private: boolean;
+  // GitHub tells Hackcrew about pushes and pull requests, so nobody has to refresh
+  live: boolean;
   syncedAt: string | null;
   // Why the last sync failed, e.g. the repository is private or does not exist
   error: string | null;

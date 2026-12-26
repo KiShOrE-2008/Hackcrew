@@ -41,6 +41,31 @@
                 <data android:scheme="com.hacktrack.app" android:host="auth" />
             </intent-filter>
 
+            <!-- Links to the site open here instead of in the browser (App Links). Android checks the site's
+                 /.well-known/assetlinks.json, which must list the key this app is signed with. siteHost comes from
+                 HACKCREW_URL (see build.gradle).
+                 Left out on purpose, so they stay in the browser: /api and /login (sign-in with Google and GitHub
+                 passes through them) and /download (this app's own file) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${siteHost}" />
+                <data android:path="/" />
+                <data android:pathPrefix="/invite/" />
+                <data android:pathPrefix="/u/" />
+                <data android:pathPrefix="/dashboard" />
+                <data android:pathPrefix="/projects" />
+                <data android:pathPrefix="/tasks" />
+                <data android:pathPrefix="/friends" />
+                <data android:pathPrefix="/stats" />
+                <data android:pathPrefix="/profile" />
+                <data android:pathPrefix="/verify-email" />
+                <data android:pathPrefix="/reset-password" />
+                <data android:pathPrefix="/auth-action" />
+            </intent-filter>
+
         </activity>
 
         <provider

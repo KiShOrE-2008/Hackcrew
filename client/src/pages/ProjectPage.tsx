@@ -104,6 +104,8 @@ export default function ProjectPage() {
   // Refresh from GitHub on open when the copy is missing or more than five minutes old
   const githubRepo = project?.github?.repo ?? null;
   const githubSyncedAt = project?.github?.syncedAt ?? null;
+  // Also when the same repository was picked again, which clears the copy
+  const githubUnread = githubRepo !== null && githubSyncedAt === null;
   useEffect(() => {
     if (!githubRepo) return;
     if (githubSyncedAt && Date.now() - Date.parse(githubSyncedAt) < 5 * 60 * 1000) return;
@@ -112,7 +114,7 @@ export default function ProjectPage() {
     return () => clearTimeout(timer);
     // Only when the repository changes, not after every sync
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [githubRepo]);
+  }, [githubRepo, githubUnread]);
 
   /** Runs a change on the server and shows the project it sends back. A failure keeps the previous copy */
   const run = async (action: () => Promise<ProjectView>, failTitle: string, success?: [string, string]) => {
@@ -418,7 +420,7 @@ export default function ProjectPage() {
         <ProjectFormModal
           project={detailsOf(project)}
           onClose={() => setEditing(false)}
-          onSubmit={(details) => run(() => api.updateProject(id, details), 'Could not save', ['Saved', 'The project details were updated.'])}
+          onSubmit={(details, { connectRepo }) => run(() => api.updateProject(id, { ...details, connectRepo }), 'Could not save', ['Saved', 'The project details were updated.'])}
         />
       )}
       <ToastContainer toasts={toasts} onRemoveToast={(tid) => setToasts((prev) => prev.filter((t) => t.id !== tid))} />

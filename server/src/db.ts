@@ -44,6 +44,8 @@ async function ensureIndexes(db: Db) {
     db.collection<ProjectDoc>('projects').createIndex({ ownerId: 1, updatedAt: -1 }),
     db.collection<ProjectDoc>('projects').createIndex({ memberIds: 1 }),
     db.collection<ProjectDoc>('projects').createIndex({ hackathonId: 1 }),
+    db.collection<ProjectDoc>('projects').createIndex({ 'github.repoId': 1 }, { sparse: true }),
+    db.collection<ProjectDoc>('projects').createIndex({ repoLinkedBy: 1 }, { sparse: true }),
     db.collection<ProjectDoc>('projects').createIndex({ 'pendingInvites.userId': 1 }),
     // TTL indexes: only documents that have expiresAt (demo data) are removed, once that time passes
     db.collection<UserDoc>('users').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
