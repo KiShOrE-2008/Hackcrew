@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Wordmark } from '@/components/Navbar';
 import { ActivityHeatmap } from '@/components/ActivityHeatmap';
+import { ProfileBadges } from '@/components/ProfileBadges';
 import { ProfileHackathonList } from '@/components/ProfileHackathonList';
 import { ProfileLinks } from '@/components/ProfileLinks';
 import { ProfileProjectList } from '@/components/ProfileProjectList';
@@ -118,6 +119,16 @@ export default function PublicProfilePage() {
         </div>
         {profile.bio && <p className="text-lg text-ink-2 max-w-2xl">{profile.bio}</p>}
         <ProfileLinks links={profile.links ?? {}} />
+        {profile.lookingForTeam && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-ok-soft text-ok px-2.5 py-1 text-xs font-semibold">Looking for a team</span>
+            {(profile.skills ?? []).map((skill) => (
+              <span key={skill} className="rounded-full bg-sunken text-ink-2 px-2.5 py-1 text-xs">
+                {skill}
+              </span>
+            ))}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <Stat value={profile.hackathons.length} label="Hackathons" />
@@ -131,7 +142,13 @@ export default function PublicProfilePage() {
             Hackathon activity
           </h2>
           <div className="mt-2">
-            <ActivityHeatmap hackathons={profile.hackathons} subject={firstName} />
+            <ActivityHeatmap
+              hackathons={profile.hackathons}
+              projects={profile.projects ?? []}
+              activity={profile.activity ?? []}
+              subject={firstName}
+            />
+            <ProfileBadges hackathons={profile.hackathons} activity={profile.activity ?? []} />
           </div>
         </section>
 

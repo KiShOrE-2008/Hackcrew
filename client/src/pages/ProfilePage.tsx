@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { ArrowLeft, Bell, Check, Copy, ExternalLink, Globe, KeyRound, Link2, LogOut, Trash2, UserRound, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Copy, Download, ExternalLink, Globe, KeyRound, Link2, LogOut, Trash2, UserRound, type LucideIcon } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { ErrorScreen } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
@@ -620,6 +620,20 @@ export default function ProfilePage() {
                 {!user.isDemo && <GitHubRepoAccess />}
 
                 <AndroidDownload card="Android app" />
+
+                <section aria-labelledby="export-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
+                  <h2 id="export-heading" className="font-display text-lg font-semibold">
+                    Your data
+                  </h2>
+                  <p className="mt-2 text-sm text-ink-2 max-w-prose">
+                    Download your account details, hackathons, projects and activity as one JSON file, to keep a copy or
+                    move it somewhere else.
+                  </p>
+                  <a href="/api/profile/me/export" download className="btn btn-secondary mt-4">
+                    <Download className="w-4 h-4" />
+                    Download your data
+                  </a>
+                </section>
 
                 {/* Devices (demo accounts cannot sign back in, so this would only lock them out) */}
                 {!user.isDemo && (

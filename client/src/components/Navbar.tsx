@@ -38,6 +38,7 @@ const NAV_ITEMS = [
   { to: '/tasks', label: 'My tasks' },
   { to: '/stats', label: 'Stats' },
   { to: '/friends', label: 'Friends' },
+  { to: '/discover', label: 'Discover' },
 ];
 
 const navClass = ({ isActive }: { isActive: boolean }) =>

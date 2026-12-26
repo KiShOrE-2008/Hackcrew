@@ -5,6 +5,7 @@ import { Navbar } from '@/components/Navbar';
 import { ToastContainer } from '@/components/ToastContainer';
 import { InlineError } from '@/components/ErrorScreen';
 import { Spinner } from '@/components/Loading';
+import { TeammateSearch } from '@/components/TeammateSearch';
 import { api, type CurrentUser } from '@/lib/api';
 import { FriendsOverview, HackathonView, PersonSummary, ProjectInvite, TeamInvite, ToastMessage } from '@/lib/types';
 import { cleanUsernameInput, generateId, getInitials } from '@/lib/utils';
@@ -156,6 +157,9 @@ export default function FriendsPage() {
         <main className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
           <h1 className="font-display text-3xl font-semibold tracking-tight">Friends</h1>
           <p className="mt-2 text-ink-2">Demo accounts can't add friends. Create your own account to build a friend list.</p>
+          <div className="mt-6">
+            <TeammateSearch />
+          </div>
         </main>
       </div>
     );
@@ -471,6 +475,8 @@ export default function FriendsPage() {
             </ul>
           </section>
         )}
+
+        <TeammateSearch />
       </main>
       <ToastContainer toasts={toasts} onRemoveToast={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
     </div>

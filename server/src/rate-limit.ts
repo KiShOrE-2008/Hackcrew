@@ -106,7 +106,8 @@ export function limitByIp(limit: Limit, what?: string) {
  * memory instead of costing a database write each time; a restart only gives a fresh allowance. Signed-in
  * people are counted per account, so a whole hackathon venue sharing one Wi-Fi address is not one bucket
  */
-export const API_LIMIT = { max: 600, windowMs: 5 * 60 * 1000 };
+// API_RATE_LIMIT_MAX raises it for the test runs, which load every page at many sizes from one account
+export const API_LIMIT = { max: Number(process.env.API_RATE_LIMIT_MAX) || 600, windowMs: 5 * 60 * 1000 };
 const apiCounts = new Map<string, { count: number; resetAt: number }>();
 
 export async function apiRateLimit(req: Request, res: Response, next: NextFunction) {

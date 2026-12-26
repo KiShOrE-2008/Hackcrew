@@ -13,8 +13,14 @@ import { env } from './env.js';
 import { googleAccessToken } from './firebase.js';
 import { sendTelegram } from './telegram.js';
 
-export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines';
-export const PUSH_TOPICS: PushTopic[] = ['friends', 'invites', 'tasks', 'deadlines'];
+export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines' | 'activity';
+export const PUSH_TOPICS: PushTopic[] = ['friends', 'invites', 'tasks', 'deadlines', 'activity'];
+// Topics that stay off until switched on (the rest are on unless switched off)
+export const OPT_IN_TOPICS = new Set<PushTopic>(['activity']);
+
+/** Whether a person gets a topic, from their stored choices */
+export const topicOn = (prefs: Partial<Record<string, boolean>> | undefined, topic: PushTopic) =>
+  OPT_IN_TOPICS.has(topic) ? prefs?.[topic] === true : prefs?.[topic] !== false;
 
 export interface PushMessage {
   topic: PushTopic;
@@ -161,7 +167,12 @@ export async function notify(userIds: ObjectId[], message: PushMessage, options:
     const { users, pushDevices } = await collections();
     const wanted = await users
       .find(
-        { _id: { $in: userIds }, ...(options.ignorePrefs ? {} : { [`notificationPrefs.${message.topic}`]: { $ne: false } }) },
+        {
+          _id: { $in: userIds },
+          ...(options.ignorePrefs
+            ? {}
+            : { [`notificationPrefs.${message.topic}`]: OPT_IN_TOPICS.has(message.topic) ? true : { $ne: false } }),
+        },
         { projection: { _id: 1 } }
       )
       .toArray();

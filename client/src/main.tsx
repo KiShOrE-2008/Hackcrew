@@ -71,6 +71,7 @@ const router = createBrowserRouter([
       { path: '/tasks', lazy: page(() => import('@/pages/TasksPage')), loader: requireAuth },
       { path: '/stats', lazy: page(() => import('@/pages/StatsPage')), loader: requireAuth },
       { path: '/friends', lazy: page(() => import('@/pages/FriendsPage')), loader: requireAuth },
+      { path: '/discover', lazy: page(() => import('@/pages/DiscoverPage')), loader: requireAuth },
       // Reached from emails, so they work whether or not the person is signed in
       { path: '/verify-email', lazy: page(() => import('@/pages/VerifyEmailPage')) },
       { path: '/forgot-password', lazy: page(() => import('@/pages/ForgotPasswordPage')) },

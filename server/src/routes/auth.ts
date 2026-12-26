@@ -7,6 +7,7 @@ import { collections } from '../db.js';
 import { createSession, deleteSession } from '../session.js';
 import { currentUserId, requireUser, sessionUserId } from '../auth-middleware.js';
 import { toHackathonDocs, toPublicUser, type UserDoc } from '../models.js';
+import { safeTimeZone } from '../heatmap-svg.js';
 import { buildSampleHackathons, buildSampleProject } from '../sample-data.js';
 import { linkOAuthToUser, signInWithOAuthProfile, type OAuthProfile, type OAuthProvider } from '../oauth-account.js';
 import { forgetGitHubConnection } from '../github-app.js';
@@ -394,7 +395,7 @@ async function catchUpFirebaseVerification(user: UserDoc) {
   }
 }
 
-authRouter.get('/me', requireUser('Not signed in'), async (_req, res) => {
+authRouter.get('/me', requireUser('Not signed in'), async (req, res) => {
   const { users } = await collections();
   const found = await users.findOne({ _id: currentUserId(res) });
   if (!found) {
@@ -404,6 +405,11 @@ authRouter.get('/me', requireUser('Not signed in'), async (_req, res) => {
     return;
   }
   const user = await catchUpFirebaseVerification(found);
+  // The page says which time zone it runs in; kept for activity days and reminder times
+  const zone = req.get('x-time-zone');
+  if (zone && zone.length <= 64 && zone !== user.timeZone && safeTimeZone(zone) === zone) {
+    await users.updateOne({ _id: user._id }, { $set: { timeZone: zone } });
+  }
   res.json({ user: toPublicUser(user) });
 });
 

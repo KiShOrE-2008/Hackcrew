@@ -4,6 +4,7 @@ import { Copy, ExternalLink, Share2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { ProfileSettings } from '@/lib/types';
 import { ActivityHeatmap } from './ActivityHeatmap';
+import { ProfileBadges } from './ProfileBadges';
 import { ProfileHackathonList } from './ProfileHackathonList';
 import { ProfileProjectList } from './ProfileProjectList';
 import { Spinner } from './Loading';
@@ -146,7 +147,14 @@ export const ProfileShowcase: React.FC<Props> = ({ onToast, section, onProfile }
           Hackathon activity
         </h2>
         <div className="mt-2">
-          <ActivityHeatmap hackathons={profile.hackathons} subject="You" />
+          <ActivityHeatmap
+            hackathons={profile.hackathons}
+            projects={profile.projects}
+            activity={profile.activity}
+            subject="You"
+            linkFor={(ref) => (ref.kind === 'hackathon' ? `/dashboard/hackathons/${ref.id}` : `/projects/${ref.id}`)}
+          />
+          <ProfileBadges hackathons={profile.hackathons} activity={profile.activity} showNext />
         </div>
       </section>
     );
@@ -212,6 +220,8 @@ export const ProfileShowcase: React.FC<Props> = ({ onToast, section, onProfile }
             </div>
           )}
 
+          {profile.isPublic && <HeatmapPicture handle={profile.handle} publicUrl={publicUrl} onToast={onToast} />}
+
           <form onSubmit={handleSubmit} className="mt-4 space-y-3">
             {formError && (
               <p role="alert" className="px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
@@ -263,6 +273,22 @@ export const ProfileShowcase: React.FC<Props> = ({ onToast, section, onProfile }
               )}
             </div>
           </form>
+
+          <LookingForTeam
+            key={`${profile.lookingForTeam}-${profile.skills.join(',')}`}
+            isPublic={profile.isPublic}
+            lookingForTeam={profile.lookingForTeam}
+            skills={profile.skills}
+            saving={saving}
+            onSave={(changes) =>
+              save(changes, [
+                changes.lookingForTeam ? 'You are listed' : 'Saved',
+                changes.lookingForTeam
+                  ? 'People searching for teammates on the Friends page can find you.'
+                  : 'You no longer show up in the teammate search.',
+              ])
+            }
+          />
         </>
       )}
 
@@ -313,5 +339,96 @@ export const ProfileShowcase: React.FC<Props> = ({ onToast, section, onProfile }
         )}
       </div>
     </section>
+  );
+};
+
+/** The heatmap as a picture for a README or portfolio, with the Markdown to paste */
+const HeatmapPicture: React.FC<{ handle: string; publicUrl: string; onToast: Props['onToast'] }> = ({ handle, publicUrl, onToast }) => {
+  const src = `${window.location.origin}/api/profile/${encodeURIComponent(handle)}/heatmap.svg`;
+  const markdown = `[![My hackathon activity on Hackcrew](${src})](${publicUrl})`;
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      onToast(`${what} copied`, 'Paste it into your README or portfolio.');
+    } catch {
+      onToast(`Copy the ${what.toLowerCase()}`, text, 'info');
+    }
+  };
+  return (
+    <div className="mt-3 rounded-xl border border-rule px-4 py-3">
+      <h3 className="text-sm font-semibold">Heatmap picture</h3>
+      <p className="mt-1 text-xs text-ink-3">
+        Your activity as an image for a GitHub README, portfolio or résumé. It counts only what your public profile shows,
+        and refreshes every hour.
+      </p>
+      <div className="mt-3 overflow-x-auto">
+        <img src={src} alt="Your hackathon activity heatmap" width={714} height={164} className="max-w-none" />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" onClick={() => copy(markdown, 'Markdown')} className="btn btn-secondary text-sm py-1.5">
+          <Copy className="w-4 h-4" />
+          Copy for a README
+        </button>
+        <button type="button" onClick={() => copy(src, 'Image link')} className="btn btn-secondary text-sm py-1.5">
+          <Copy className="w-4 h-4" />
+          Copy image link
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/** Whether teammate search lists you, and the skills it matches on */
+const LookingForTeam: React.FC<{
+  isPublic: boolean;
+  lookingForTeam: boolean;
+  skills: string[];
+  saving: boolean;
+  onSave: (changes: { lookingForTeam: boolean; skills: string[] }) => Promise<boolean>;
+}> = ({ isPublic, lookingForTeam, skills, saving, onSave }) => {
+  const [on, setOn] = useState(lookingForTeam);
+  const [text, setText] = useState(skills.join(', '));
+  const list = text
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const changed = on !== lookingForTeam || list.join(',') !== skills.join(',');
+  return (
+    <form
+      className="mt-6 pt-4 border-t border-rule space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onSave({ lookingForTeam: on, skills: list.slice(0, 12) });
+      }}
+    >
+      <div>
+        <h3 className="text-sm font-semibold">Looking for a team</h3>
+        <p className="mt-1 text-xs text-ink-3">
+          {isPublic
+            ? 'Shows a "Looking for a team" note on your public profile and lists you in the teammate search on the Friends page.'
+            : 'Make your profile public first: only public profiles show up in the teammate search.'}
+        </p>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} className="tap w-4 h-4" />
+        I'm looking for a team
+      </label>
+      <div>
+        <label htmlFor="profile-skills" className="field-label">
+          Skills (comma separated, up to 12)
+        </label>
+        <input
+          id="profile-skills"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={400}
+          placeholder="React, Python, UI design, pitching"
+          className="field"
+        />
+      </div>
+      <button type="submit" className="btn btn-primary" disabled={saving || !changed}>
+        {saving ? 'Saving…' : 'Save'}
+      </button>
+    </form>
   );
 };

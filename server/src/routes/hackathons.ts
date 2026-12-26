@@ -19,7 +19,9 @@ import { isDeliverable, sendMail } from '../mailer.js';
 import { hashToken, newRawToken } from '../tokens.js';
 import { areFriends, sendFriendRequest } from './friends.js';
 import { notifyUser } from '../push.js';
-import type { MyTask, TaskView } from '../../../client/src/lib/types.js';
+import type { MyTask, TaskView, TeamActivity } from '../../../client/src/lib/types.js';
+import { githubIdsOf } from '../activity.js';
+import { syncListing } from './events.js';
 import type { UserDoc } from '../models.js';
 
 export const hackathonsRouter = Router();
@@ -101,6 +103,23 @@ function cleanTasks(tasks: TaskView[], operatives: HackathonDoc['operatives']) {
     return assignee
       ? { ...t, assigneeName: assignee.name, assigneeAvatar: assignee.avatar }
       : { ...t, assigneeId: null };
+  });
+}
+
+const isSubmitted = (status: HackathonDoc['status']) => status === 'submitted' || status === 'completed';
+
+/**
+ * Records when each task was ticked off and by whom, for the activity heatmap. Clients never send these: a task
+ * that was already done keeps its stamp, one that has just been ticked gets now and the person saving, and one
+ * that is not done has none
+ */
+function stampTasks(next: TaskView[], previous: TaskView[], userId: ObjectId): TaskView[] {
+  const now = new Date().toISOString();
+  return next.map((t) => {
+    const before = previous.find((p) => p.id === t.id);
+    if (!t.completed) return { ...t, completedAt: null, completedBy: null };
+    if (before?.completed) return { ...t, completedAt: before.completedAt ?? null, completedBy: before.completedBy ?? null };
+    return { ...t, completedAt: now, completedBy: userId.toHexString() };
   });
 }
 
@@ -201,6 +220,54 @@ hackathonsRouter.get('/:id', async (req, res) => {
   res.json({ hackathon: await fullView(doc, currentUserId(res)) });
 });
 
+// The most events the team heatmap gets, newest first
+const MAX_TEAM_ACTIVITY = 5000;
+
+/**
+ * Each teammate's dated work for the team heatmap: tasks they ticked off here, and their updates and commits on the
+ * projects linked to this hackathon that the viewer can open. Only times and kinds, by operative
+ */
+hackathonsRouter.get('/:id/activity', async (req, res) => {
+  const filter = accessibleById(req.params.id, res);
+  const { hackathons, projects, users } = await collections();
+  const doc = filter && (await hackathons.findOne(filter));
+  if (!doc) return notFound(res);
+  const operativeOf = new Map(
+    doc.operatives.flatMap((o) => (o.userId && !o.invitePending ? [[o.userId, o.id] as const] : []))
+  );
+  const events: TeamActivity[] = [];
+  for (const t of doc.tasks ?? []) {
+    const operativeId = t.completed && t.completedAt && t.completedBy ? operativeOf.get(t.completedBy) : undefined;
+    if (operativeId) events.push({ operativeId, at: t.completedAt!, kind: 'task' });
+  }
+
+  const linked = await projects
+    .find({ hackathonId: doc._id, ...accessFilter(currentUserId(res)) }, { projection: { activity: 1, 'github.commitLog': 1 } })
+    .limit(20)
+    .toArray();
+  const accounts = [...operativeOf.keys()].filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
+  const people = accounts.length
+    ? await users.find({ _id: { $in: accounts } }, { projection: { githubId: 1, githubRepos: 1 } }).toArray()
+    : [];
+  const byGitHub = new Map<number, string>();
+  for (const p of people) {
+    const operativeId = operativeOf.get(p._id.toHexString())!;
+    for (const id of githubIdsOf(p)) byGitHub.set(id, operativeId);
+  }
+  for (const p of linked) {
+    for (const a of p.activity ?? []) {
+      const operativeId = operativeOf.get(a.actorId);
+      if (operativeId) events.push({ operativeId, at: a.at, kind: 'update' });
+    }
+    for (const c of p.github?.commitLog ?? []) {
+      const operativeId = byGitHub.get(c.githubId);
+      if (operativeId) events.push({ operativeId, at: c.at, kind: 'commit' });
+    }
+  }
+  events.sort((a, b) => b.at.localeCompare(a.at));
+  res.json({ activity: events.slice(0, MAX_TEAM_ACTIVITY) });
+});
+
 hackathonsRouter.get('/:id/calendar.ics', async (req, res) => {
   const filter = accessibleById(req.params.id, res);
   const { hackathons } = await collections();
@@ -228,12 +295,21 @@ hackathonsRouter.put('/:id', async (req, res) => {
   if (!current) return notFound(res);
 
   const { version, ...fields } = parsed.data;
-  const tasks = cleanTasks(fields.tasks, current.operatives);
+  const tasks = stampTasks(cleanTasks(fields.tasks, current.operatives), current.tasks, currentUserId(res));
+  // The day it was marked submitted, for the activity heatmap
+  const nowSubmitted = isSubmitted(fields.status);
   const doc = await hackathons.findOneAndUpdate(
     // $and keeps the access check and the version check separate (both use $or)
     { $and: [filter, atVersion(version)] },
     {
-      $set: { ...fields, tasks, completion: computeCompletion(tasks), updatedAt: new Date() },
+      $set: {
+        ...fields,
+        tasks,
+        completion: computeCompletion(tasks),
+        updatedAt: new Date(),
+        ...(nowSubmitted && !isSubmitted(current.status) ? { submittedAt: new Date() } : {}),
+      },
+      ...(!nowSubmitted && current.submittedAt ? { $unset: { submittedAt: '' as const } } : {}),
       $inc: { version: 1 },
     },
     { returnDocument: 'after' }
@@ -245,6 +321,8 @@ hackathonsRouter.put('/:id', async (req, res) => {
     });
     return;
   }
+  // Only the team lead's edits change what the Discover page shows
+  if (doc.ownerId.equals(currentUserId(res))) await syncListing(doc);
   res.json({ hackathon: await fullView(doc, currentUserId(res)) });
 });
 
@@ -266,7 +344,11 @@ hackathonsRouter.patch('/:id/tasks/:taskId', async (req, res) => {
       res.status(404).json({ error: 'That task no longer exists.' });
       return;
     }
-    const tasks = current.tasks.map((t) => (t.id === req.params.taskId ? { ...t, completed: parsed.data.completed } : t));
+    const tasks = stampTasks(
+      current.tasks.map((t) => (t.id === req.params.taskId ? { ...t, completed: parsed.data.completed } : t)),
+      current.tasks,
+      currentUserId(res)
+    );
     const doc = await hackathons.findOneAndUpdate(
       { $and: [filter, atVersion(current.version)] },
       { $set: { tasks, completion: computeCompletion(tasks), updatedAt: new Date() }, $inc: { version: 1 } },
@@ -290,6 +372,7 @@ hackathonsRouter.delete('/:id', async (req, res) => {
     return;
   }
   await hackathons.deleteOne({ _id: doc._id });
+  await syncListing(doc, true);
   await invites.deleteMany({ hackathonId: doc._id });
   // Projects built for it are kept, just no longer linked
   await projects.updateMany({ hackathonId: doc._id }, { $set: { hackathonId: null } });

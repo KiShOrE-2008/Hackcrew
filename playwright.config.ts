@@ -37,6 +37,8 @@ export default defineConfig({
       SESSION_SECRET: 'e2e-only-session-secret-not-for-real-use-0123456789',
       EMAIL_TRANSPORT: 'log',
       REMINDER_INTERVAL_MINUTES: '0',
+      // Every page at seven sizes in a few minutes is far more than a person does
+      API_RATE_LIMIT_MAX: '5000',
     },
   },
 });

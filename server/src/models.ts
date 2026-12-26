@@ -1,8 +1,10 @@
 import type { GitHubConnection } from './github-app.js';
+import type { CommitStamp } from './github.js';
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import type {
   HackathonResult,
+  HackathonRetro,
   HackathonView,
   Milestone,
   ProjectActivity,
@@ -41,7 +43,14 @@ export interface UserDoc {
   // Profile links by platform (see social-links.ts), stored as full https URLs
   links?: Record<string, string>;
   // Device notifications switched off by topic (friends, invites, tasks, deadlines); missing means on
-  notificationPrefs?: Partial<Record<'friends' | 'invites' | 'tasks' | 'deadlines', boolean>>;
+  notificationPrefs?: Partial<Record<'friends' | 'invites' | 'tasks' | 'deadlines' | 'activity', boolean>>;
+  // The browser's time zone (e.g. "Asia/Kolkata"), so days and evening reminders follow the person's clock
+  timeZone?: string;
+  // Activity notifications already sent ("week:2026-12-28", "streak:2026-12-26"), the latest few
+  nudgesSent?: string[];
+  // Shown on the public profile and in the teammate search
+  lookingForTeam?: boolean;
+  skills?: string[];
   // Repositories shared through the GitHub App; separate from signing in with GitHub
   githubRepos?: GitHubConnection;
   // Demo accounts are throwaway: MongoDB deletes them (and their hackathons) at expiresAt
@@ -61,6 +70,8 @@ export type HackathonDoc = Omit<HackathonView, 'id' | 'role' | 'version'> & {
   // Reminder emails already sent, as "<deadline ISO>|<days before>"
   remindersSent?: string[];
   lastTeamEmailAt?: Date;
+  // When the status last became submitted or completed; removed if it goes back to in progress
+  submittedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
   expiresAt?: Date;
@@ -120,12 +131,34 @@ export interface ProjectDoc {
     // Set when it was read through someone's connection, to match GitHub's messages to projects
     repoId?: number;
     installationId?: number;
+    // Who committed when, for the activity heatmaps; never sent to the page
+    commitLog?: CommitStamp[];
   };
   // Who picked the repository from their connected GitHub; it is read with their access while they are on the project
   repoLinkedBy?: ObjectId;
   createdAt: Date;
   updatedAt: Date;
   expiresAt?: Date;
+}
+
+/** A hackathon listed on the Discover page (see routes/events.ts) */
+export interface EventDoc {
+  _id: ObjectId;
+  title: string;
+  domain: string;
+  mode: HackathonView['mode'];
+  websiteLink: string;
+  kickoffDate: string;
+  registrationDeadline: string | null;
+  submissionDeadline: string;
+  finalPresentationDate: string | null;
+  // Who listed it, from which of their hackathons
+  listedBy: ObjectId;
+  hackathonId: ObjectId;
+  // People who added it to their own hackathons
+  addedBy: ObjectId[];
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 /** A friend request, or a friendship once accepted. pairKey is the two ids sorted, so a pair exists once */
@@ -143,6 +176,7 @@ export const friendPairKey = (a: ObjectId, b: ObjectId) => [a.toHexString(), b.t
 
 export const DEFAULT_SUBMISSION: SubmissionLinks = { repoUrl: '', demoVideoUrl: '', deckUrl: '', projectUrl: '' };
 export const DEFAULT_RESULT: HackathonResult = { outcome: 'pending', placement: '', prize: '', notes: '' };
+export const DEFAULT_RETRO: HackathonRetro = { wentWell: '', change: '' };
 export const DEFAULT_REMINDERS: ReminderSettings = { enabled: true, daysBefore: [7, 3, 1] };
 
 /** Weighted share of completed tasks, as a whole percentage */
@@ -166,6 +200,7 @@ export function toHackathonView(doc: HackathonDoc, viewerId?: ObjectId): Hackath
     version,
     remindersSent: _remindersSent,
     lastTeamEmailAt: _lastTeamEmailAt,
+    submittedAt: _submittedAt,
     createdAt: _createdAt,
     updatedAt: _updatedAt,
     expiresAt: _expiresAt,
@@ -180,6 +215,7 @@ export function toHackathonView(doc: HackathonDoc, viewerId?: ObjectId): Hackath
     finalPresentationDate: fields.finalPresentationDate ?? null,
     submission: { ...DEFAULT_SUBMISSION, ...fields.submission },
     result: { ...DEFAULT_RESULT, ...fields.result },
+    retro: { ...DEFAULT_RETRO, ...fields.retro },
     reminders: { ...DEFAULT_REMINDERS, ...fields.reminders },
     operatives: (fields.operatives ?? []).map((o) => ({
       ...o,
@@ -188,7 +224,15 @@ export function toHackathonView(doc: HackathonDoc, viewerId?: ObjectId): Hackath
       awaitingFriend: Boolean(o.awaitingFriend),
       joinedAt: o.joinedAt ?? null,
     })),
-    tasks: (fields.tasks ?? []).map((t) => ({ ...t, assigneeId: t.assigneeId ?? null, dueDate: t.dueDate ?? null })),
+    tasks: (fields.tasks ?? []).map((t) => ({
+      ...t,
+      assigneeId: t.assigneeId ?? null,
+      dueDate: t.dueDate ?? null,
+      completedAt: t.completedAt ?? null,
+      completedBy: t.completedBy ?? null,
+    })),
+    listedEventId: fields.listedEventId ?? null,
+    fromEventId: fields.fromEventId ?? null,
     role: viewerId && !ownerId.equals(viewerId) ? 'member' : 'owner',
     version: version ?? 0,
   };
@@ -277,6 +321,11 @@ const resultSchema = z.object({
   notes: z.string().max(2000).default(''),
 });
 
+const retroSchema = z.object({
+  wentWell: z.string().max(3000).default(''),
+  change: z.string().max(3000).default(''),
+});
+
 const remindersSchema = z.object({
   enabled: z.boolean().default(true),
   daysBefore: z
@@ -307,6 +356,7 @@ const editableFields = {
   tasks: z.array(taskSchema).max(500),
   submission: submissionSchema.default(DEFAULT_SUBMISSION),
   result: resultSchema.default(DEFAULT_RESULT),
+  retro: retroSchema.default(DEFAULT_RETRO),
   reminders: remindersSchema.default(DEFAULT_REMINDERS),
 };
 

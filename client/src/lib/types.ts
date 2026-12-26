@@ -22,6 +22,12 @@ export interface HackathonResult {
   notes: string;
 }
 
+/** The team's notes after a hackathon: what to keep doing and what to change next time */
+export interface HackathonRetro {
+  wentWell: string;
+  change: string;
+}
+
 /** Emails sent to everyone on the team with an account, this many days before the submission deadline */
 export interface ReminderSettings {
   enabled: boolean;
@@ -52,10 +58,36 @@ export interface HackathonView {
   tasks: TaskView[];
   submission: SubmissionLinks;
   result: HackathonResult;
+  // Filled in by the server for older hackathons
+  retro?: HackathonRetro;
   reminders: ReminderSettings;
+  // Set by the server: the Discover listing made from this hackathon, and the listing it was added from
+  listedEventId?: string | null;
+  fromEventId?: string | null;
   // Set by the server: whether the viewer owns the hackathon or was invited, and the edit version
   role?: 'owner' | 'member';
   version?: number;
+}
+
+/**
+ * An upcoming hackathon a team listed for everyone to find on the Discover page. Only what the organiser publishes:
+ * never the team, problem statement or tasks of the hackathon it was listed from
+ */
+export interface DiscoverEvent {
+  id: string;
+  title: string;
+  domain: string;
+  mode: HackathonMode | null;
+  websiteLink: string;
+  kickoffDate: string;
+  registrationDeadline: string | null;
+  submissionDeadline: string;
+  finalPresentationDate: string | null;
+  // How many people added it to their hackathons
+  added: number;
+  // Set for the viewer: they listed it, or already added it
+  mine: boolean;
+  addedHackathonId: string | null;
 }
 
 /** A person on the team list. userId is set once they have accepted an invite and have an account */
@@ -86,6 +118,9 @@ export interface TaskView {
   assigneeName: string;
   assigneeAvatar: string;
   dueDate?: string | null;
+  // Set by the server when the task is ticked off, and cleared when it is unticked: when, and by which account
+  completedAt?: string | null;
+  completedBy?: string | null;
 }
 
 export type NotificationKind = 'urgent' | 'team' | 'system';
@@ -124,6 +159,9 @@ export interface ProfileHackathon {
   role: string;
   position: 'Team lead' | 'Member';
   result: Pick<HackathonResult, 'outcome' | 'placement' | 'prize'>;
+  // When the team marked it submitted (the submission deadline for ones submitted before this was recorded);
+  // null while it is not submitted
+  submittedAt: string | null;
   projectUrl: string;
   // Only sent to the owner of the profile: whether it is left off the public page
   hidden?: boolean;
@@ -138,6 +176,41 @@ export interface PublicProfile {
   memberSince: string;
   hackathons: ProfileHackathon[];
   projects: ProfileProject[];
+  // The person's own dated work, for the activity heatmap, newest first
+  activity: ProfileActivity[];
+  // Open to joining a team, and what they bring
+  lookingForTeam: boolean;
+  skills: string[];
+}
+
+/** Someone with a public profile who is looking for a team, as the teammate search lists them */
+export interface TeammateCandidate {
+  name: string;
+  handle: string;
+  bio: string;
+  skills: string[];
+  hackathons: number;
+  wins: number;
+}
+
+/**
+ * One thing the person did: a hackathon task they ticked off, an update they made to a project (a card moved, a
+ * milestone reached, …) or a commit they pushed to a project's repository. Only the time, the kind and which
+ * hackathon or project it was on (one the profile already lists), never the content
+ */
+export interface ProfileActivity {
+  at: string;
+  kind: 'task' | 'update' | 'commit';
+  hackathonId?: string;
+  projectId?: string;
+}
+
+/** A teammate's dated work on one hackathon, for the team heatmap on its page */
+export interface TeamActivity {
+  // The teammate's operative id on the hackathon
+  operativeId: string;
+  at: string;
+  kind: 'task' | 'update' | 'commit';
 }
 
 /** The signed-in user's own profile settings, with every hackathon including hidden ones */

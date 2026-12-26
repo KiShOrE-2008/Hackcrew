@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { env } from '../env.js';
-import { deviceLabel, isAllowedEndpoint, notifyUser, pushReady, PUSH_TOPICS, type PushDeviceDoc } from '../push.js';
+import { deviceLabel, isAllowedEndpoint, notifyUser, pushReady, PUSH_TOPICS, topicOn, type PushDeviceDoc } from '../push.js';
 
 export const pushRouter = Router();
 pushRouter.use(requireUser('Not signed in'));
@@ -28,7 +28,7 @@ const prefsSchema = z
   .strict();
 
 const prefsOf = (prefs: Partial<Record<string, boolean>> | undefined) =>
-  Object.fromEntries(PUSH_TOPICS.map((t) => [t, prefs?.[t] !== false]));
+  Object.fromEntries(PUSH_TOPICS.map((t) => [t, topicOn(prefs, t)]));
 
 // What the page needs to offer notifications: the browser key, and whether the app and Telegram can get them
 pushRouter.get('/config', (_req, res) => {

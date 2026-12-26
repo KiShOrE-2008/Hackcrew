@@ -10,6 +10,11 @@ const TOPICS: { id: PushTopic; label: string; hint: string }[] = [
   { id: 'invites', label: 'Invitations and teammates', hint: 'Invited to a team or project, and when someone joins yours' },
   { id: 'friends', label: 'Friend requests', hint: 'Someone wants to be your friend, or accepted your request' },
   { id: 'tasks', label: 'Cards assigned to you', hint: 'A teammate gives you a card on a project board' },
+  {
+    id: 'activity',
+    label: 'Your activity',
+    hint: 'A summary of your week on Monday mornings, and a nudge on days your streak would end (off unless you turn it on)',
+  },
 ];
 
 /** What to say about this device in each state, and whether "Turn on" makes sense */

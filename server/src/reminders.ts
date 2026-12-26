@@ -3,6 +3,7 @@ import { reminderEmail } from './emails.js';
 import { isDeliverable, sendMail } from './mailer.js';
 import { DEFAULT_REMINDERS } from './models.js';
 import { notify } from './push.js';
+import { sendActivityNudges } from './nudges.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -59,8 +60,10 @@ export async function sendDueReminders(now = new Date()) {
 /** Runs the reminder check on a timer inside the server process */
 export function startReminderTimer(intervalMinutes: number) {
   if (!intervalMinutes || intervalMinutes <= 0) return;
-  const run = () =>
+  const run = () => {
     sendDueReminders().catch((err) => console.error('Reminder check failed:', err instanceof Error ? err.message : err));
+    sendActivityNudges().catch((err) => console.error('Activity notifications failed:', err instanceof Error ? err.message : err));
+  };
   setTimeout(run, 10_000);
   setInterval(run, intervalMinutes * 60 * 1000).unref();
 }

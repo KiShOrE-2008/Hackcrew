@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, LogOut, Pencil, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, LogOut, Pencil, Timer, Trash2, Users } from 'lucide-react';
 import { HackathonView, PersonSummary, TaskView, ToastMessage, HackathonStatus } from '@/lib/types';
 import { api, ApiError, conflictCopy, type CurrentUser } from '@/lib/api';
 import { Navbar } from '@/components/Navbar';
@@ -8,12 +8,16 @@ import { TaskChecklist, type TaskDraft } from '@/components/TaskChecklist';
 import { HackathonFormModal } from '@/components/HackathonFormModal';
 import { ToastContainer } from '@/components/ToastContainer';
 import { SubmissionChecklist } from '@/components/hackathon/SubmissionChecklist';
-import { submissionReadiness } from '@/lib/hackathon';
+import { countdownTarget, submissionReadiness } from '@/lib/hackathon';
 import { ResultPanel } from '@/components/hackathon/ResultPanel';
+import { RetroPanel } from '@/components/hackathon/RetroPanel';
+import { PitchCountdown } from '@/components/hackathon/PitchCountdown';
 import { DetailsPanel } from '@/components/hackathon/DetailsPanel';
 import { TeamPanel } from '@/components/hackathon/TeamPanel';
 import { RemindersPanel } from '@/components/hackathon/RemindersPanel';
 import { ProjectPanel } from '@/components/hackathon/ProjectPanel';
+import { TeamActivityPanel } from '@/components/hackathon/TeamActivityPanel';
+import { DiscoverPanel } from '@/components/hackathon/DiscoverPanel';
 import { STATUS_META, describeDeadline, formatDate, generateId, isOverdue } from '@/lib/utils';
 import { ErrorScreen } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
@@ -40,6 +44,8 @@ export default function HackathonDetailPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [countdownOpen, setCountdownOpen] = useState(false);
+  const closeCountdown = useCallback(() => setCountdownOpen(false), []);
   // Captured once per mount so renders stay pure
   const [now] = useState(() => Date.now());
 
@@ -355,6 +361,12 @@ export default function HackathonDetailPage() {
                 </option>
               ))}
             </select>
+            {countdownTarget(hackathon) && (
+              <button onClick={() => setCountdownOpen(true)} className="btn btn-secondary">
+                <Timer className="w-4 h-4" />
+                Countdown
+              </button>
+            )}
             <button onClick={() => setIsEditOpen(true)} className="btn btn-secondary">
               <Pencil className="w-4 h-4" />
               Edit details
@@ -440,6 +452,8 @@ export default function HackathonDetailPage() {
               />
             </section>
 
+            <TeamActivityPanel hackathon={hackathon} />
+
             <SubmissionChecklist
               key={`sub-${hackathon.version}`}
               links={hackathon.submission}
@@ -451,11 +465,26 @@ export default function HackathonDetailPage() {
               result={hackathon.result}
               onSave={(result) => save({ result }, ['Result saved', 'It now counts in your stats.'])}
             />
+
+            {(finished || overdue) && (
+              <RetroPanel
+                key={`retro-${hackathon.version}`}
+                retro={hackathon.retro ?? { wentWell: '', change: '' }}
+                onSave={(retro) => save({ retro }, ['Notes saved', 'Your team can read them on this page.'])}
+              />
+            )}
           </div>
 
           <aside className="space-y-6">
             <DetailsPanel hackathon={hackathon} />
             <ProjectPanel hackathon={hackathon} onToast={addToast} />
+            <DiscoverPanel
+              hackathon={hackathon}
+              isOwner={isOwner}
+              isDemo={Boolean(me?.isDemo)}
+              onListed={(listedEventId) => setHackathon((h) => (h ? { ...h, listedEventId } : h))}
+              onToast={addToast}
+            />
             <TeamPanel
               hackathon={hackathon}
               currentUserId={me?.id ?? null}
@@ -475,6 +504,8 @@ export default function HackathonDetailPage() {
           </aside>
         </div>
       </main>
+
+      {countdownOpen && <PitchCountdown hackathon={hackathon} onClose={closeCountdown} />}
 
       <HackathonFormModal
         isOpen={isEditOpen}

@@ -6,7 +6,7 @@ import { env } from '../env.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { accessFilter, isoDate, link, type ProjectDoc, type UserDoc } from '../models.js';
 import { areFriends, friendsOf, sendFriendRequest } from './friends.js';
-import { GitHubError, parseGitHubRepo, readRepository } from '../github.js';
+import { BACKFILL_PAGES, GitHubError, mergeCommitLog, parseGitHubRepo, readRepository } from '../github.js';
 import { githubAppReady, repositoryAccess } from '../github-app.js';
 import { notify, notifyUser } from '../push.js';
 import type {
@@ -775,17 +775,17 @@ projectsRouter.delete('/:id/tasks/:taskId', async (req, res) => {
 // --- GitHub -------------------------------------------------------------------
 
 /** The repository read with the access of whoever connected it, while they are on the project; otherwise as anyone could */
-async function readLinked(doc: ProjectDoc, repo: string) {
+async function readLinked(doc: ProjectDoc, repo: string, commitPages = 1) {
   if (doc.repoLinkedBy && githubAppReady() && teamIds(doc).has(doc.repoLinkedBy.toHexString())) {
     const { users } = await collections();
     const linker = await users.findOne({ _id: doc.repoLinkedBy }, { projection: { githubRepos: 1 } });
     const access = linker?.githubRepos && (await repositoryAccess(linker.githubRepos, repo));
     if (access) {
       const { token, repoId, installationId } = access;
-      return { ...(await readRepository(repo, token)), repoId, installationId, live: Boolean(env.githubAppWebhookSecret) };
+      return { ...(await readRepository(repo, token, commitPages)), repoId, installationId, live: Boolean(env.githubAppWebhookSecret) };
     }
   }
-  return { ...(await readRepository(repo)), live: false };
+  return { ...(await readRepository(repo, undefined, commitPages)), live: false };
 }
 
 /**
@@ -804,9 +804,12 @@ export async function syncRepository(current: ProjectDoc, news?: GitHubPull): Pr
   };
   const latest = async () => (await projects.findOne({ _id: current._id })) ?? current;
 
+  // The kept commits belong to the repository read before, if it was this one
+  const kept = current.github?.repo.toLowerCase() === github.repo.toLowerCase() ? current.github.commitLog : undefined;
   let snapshot: Awaited<ReturnType<typeof readLinked>>;
   try {
-    snapshot = await readLinked(current, github.repo);
+    // A repository read for the first time also brings in its older commits
+    snapshot = await readLinked(current, github.repo, kept ? 1 : BACKFILL_PAGES);
   } catch (err) {
     if (!(err instanceof GitHubError)) throw err;
     // Keep what was read before and remember why this attempt failed, unless access to a private repository ended
@@ -827,6 +830,7 @@ export async function syncRepository(current: ProjectDoc, news?: GitHubPull): Pr
             info: lost ? null : github.info,
             commits: lost ? [] : github.commits,
             pulls: lost ? [] : github.pulls,
+            commitLog: lost ? [] : (kept ?? []),
           },
         },
       },
@@ -843,7 +847,9 @@ export async function syncRepository(current: ProjectDoc, news?: GitHubPull): Pr
   }
   const merged = new Map(snapshot.pulls.filter((p) => p.state === 'merged').map((p) => [p.number, p]));
   const finished = current.tasks.filter((t) => t.pullRequest && t.column !== 'done' && merged.has(t.pullRequest));
-  const set: Record<string, unknown> = { github: { repo: github.repo, syncedAt: new Date(), error: null, ...snapshot } };
+  const set: Record<string, unknown> = {
+    github: { repo: github.repo, syncedAt: new Date(), error: null, ...snapshot, commitLog: mergeCommitLog(kept, snapshot.commitLog) },
+  };
   finished.forEach((t, i) => {
     set[`tasks.$[c${i}].column`] = 'done';
     set[`tasks.$[c${i}].completedAt`] = merged.get(t.pullRequest!)!.mergedAt ?? new Date().toISOString();

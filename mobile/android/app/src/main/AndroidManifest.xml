@@ -59,6 +59,7 @@
                 <data android:pathPrefix="/projects" />
                 <data android:pathPrefix="/tasks" />
                 <data android:pathPrefix="/friends" />
+                <data android:pathPrefix="/discover" />
                 <data android:pathPrefix="/stats" />
                 <data android:pathPrefix="/profile" />
                 <data android:pathPrefix="/verify-email" />

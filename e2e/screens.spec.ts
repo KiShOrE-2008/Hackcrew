@@ -41,6 +41,7 @@ const pages = () => [
   { name: 'tasks', path: '/tasks' },
   { name: 'stats', path: '/stats' },
   { name: 'friends', path: '/friends' },
+  { name: 'discover', path: '/discover' },
   { name: 'profile', path: '/profile' },
 ];
 

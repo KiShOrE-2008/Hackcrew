@@ -87,8 +87,19 @@ interface RawCommit {
   sha: string;
   html_url: string;
   commit: { message: string; author: { name: string; date: string } | null };
-  author: { login: string } | null;
+  author: { login: string; id: number } | null;
 }
+
+/** One commit on the default branch, kept for the activity heatmaps: who (GitHub's account id) and when */
+export interface CommitStamp {
+  sha: string;
+  githubId: number;
+  at: string;
+}
+
+// The commits shown on the project page; the heatmaps get every commit read
+const SHOWN_COMMITS = 8;
+const COMMITS_READ = 100;
 export interface RawPull {
   number: number;
   title: string;
@@ -115,18 +126,26 @@ export const toPull = (p: RawPull): GitHubPull => ({
  */
 export async function readRepository(
   repo: string,
-  token?: string
-): Promise<Pick<ProjectGitHub, 'info' | 'commits' | 'pulls' | 'private'>> {
+  token?: string,
+  // More than one page reads older commits too, for the heatmaps; done once, when a repository is first read
+  commitPages = 1
+): Promise<Pick<ProjectGitHub, 'info' | 'commits' | 'pulls' | 'private'> & { commitLog: CommitStamp[] }> {
   const info = await githubCall<RawRepo>(`/repos/${repo}`, { token });
   if (info.private && !token) throw new GitHubError(NOT_READABLE, 404);
   const [commits, pulls] = await Promise.all([
-    githubCall<RawCommit[]>(`/repos/${repo}/commits?per_page=8`, { token }).catch((err) => {
+    githubCall<RawCommit[]>(`/repos/${repo}/commits?per_page=${COMMITS_READ}`, { token }).catch((err) => {
       // How GitHub answers for a repository with nothing in it yet
       if (err instanceof GitHubError && err.status === 409) return [];
       throw err;
     }),
     githubCall<RawPull[]>(`/repos/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=30`, { token }),
   ]);
+  // Older pages, one after another, until a short page; a failure keeps what was read so far
+  const older: RawCommit[] = [];
+  for (let page = 2, last = commits; page <= commitPages && last.length === COMMITS_READ; page++) {
+    last = await githubCall<RawCommit[]>(`/repos/${repo}/commits?per_page=${COMMITS_READ}&page=${page}`, { token }).catch(() => []);
+    older.push(...last);
+  }
   return {
     private: info.private,
     info: {
@@ -138,7 +157,7 @@ export async function readRepository(
       language: info.language,
       pushedAt: info.pushed_at,
     },
-    commits: commits.map(
+    commits: commits.slice(0, SHOWN_COMMITS).map(
       (c): GitHubCommit => ({
         sha: c.sha.slice(0, 7),
         message: c.commit.message.split('\n')[0].slice(0, 200),
@@ -148,5 +167,22 @@ export async function readRepository(
       })
     ),
     pulls: pulls.map(toPull),
+    // Commits GitHub could not match to an account (an unknown email) have no author and are left out
+    commitLog: [...commits, ...older].flatMap((c) =>
+      c.author?.id && c.commit.author?.date ? [{ sha: c.sha, githubId: c.author.id, at: c.commit.author.date }] : []
+    ),
   };
+}
+
+// How many pages of commits the first read of a repository goes back
+export const BACKFILL_PAGES = 5;
+
+// The newest commits kept per project; a busy repository keeps its last few months
+export const MAX_COMMIT_LOG = 2000;
+
+/** The commits already kept and those just read, each once, newest first */
+export function mergeCommitLog(kept: CommitStamp[] | undefined, read: CommitStamp[]) {
+  const bySha = new Map<string, CommitStamp>();
+  for (const c of [...read, ...(kept ?? [])]) if (!bySha.has(c.sha)) bySha.set(c.sha, c);
+  return [...bySha.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, MAX_COMMIT_LOG);
 }

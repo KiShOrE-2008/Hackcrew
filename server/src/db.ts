@@ -1,5 +1,5 @@
 import { MongoClient, MongoNetworkError, MongoServerSelectionError, Db } from 'mongodb';
-import type { FriendshipDoc, HackathonDoc, InviteDoc, ProjectDoc, UserDoc } from './models.js';
+import type { EventDoc, FriendshipDoc, HackathonDoc, InviteDoc, ProjectDoc, UserDoc } from './models.js';
 import type { TokenDoc } from './tokens.js';
 import type { RateLimitDoc } from './rate-limit.js';
 import type { PushDeviceDoc } from './push.js';
@@ -55,6 +55,8 @@ async function ensureIndexes(db: Db) {
     db.collection<RateLimitDoc>('rate_limits').createIndex({ resetAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection<PushDeviceDoc>('push_devices').createIndex({ key: 1 }, { unique: true }),
     db.collection<PushDeviceDoc>('push_devices').createIndex({ userId: 1 }),
+    db.collection<EventDoc>('events').createIndex({ submissionDeadline: 1 }),
+    db.collection<EventDoc>('events').createIndex({ hackathonId: 1 }, { unique: true }),
   ]);
 }
 
@@ -89,5 +91,6 @@ export async function collections() {
     projects: db.collection<ProjectDoc>('projects'),
     rateLimits: db.collection<RateLimitDoc>('rate_limits'),
     pushDevices: db.collection<PushDeviceDoc>('push_devices'),
+    events: db.collection<EventDoc>('events'),
   };
 }

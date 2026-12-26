@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { env } from '../env.js';
 import { sendDueReminders } from '../reminders.js';
+import { sendActivityNudges } from '../nudges.js';
 
 // For hosts that put the server to sleep: a scheduled job can call this to send due reminders
 export const cronRouter = Router();
@@ -23,5 +24,7 @@ cronRouter.all('/reminders', async (req, res) => {
     res.status(401).json({ error: 'Unauthorized' });
     return;
   }
-  res.json(await sendDueReminders());
+  // Weekly summaries and streak nudges ride along with the reminders, so no second schedule is needed
+  const [reminders, nudges] = await Promise.all([sendDueReminders(), sendActivityNudges()]);
+  res.json({ ...reminders, nudges });
 });

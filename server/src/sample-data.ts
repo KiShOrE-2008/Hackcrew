@@ -275,21 +275,34 @@ function withOwner(list: SampleHackathon[], owner: SampleOwner): SampleHackathon
         ? { ...o, id, name: owner.name, email: owner.email, userId: owner.userId, invitePending: false, joinedAt }
         : o
     ),
-    tasks: h.tasks.map((t) => (t.assigneeName === 'Alex Vance' ? { ...t, assigneeId: id, assigneeName: owner.name } : t)),
+    // Their done tasks count as ticked off by them, so the activity heatmap has something to show
+    tasks: h.tasks.map((t) =>
+      t.assigneeName === 'Alex Vance'
+        ? { ...t, assigneeId: id, assigneeName: owner.name, completedBy: t.completed ? owner.userId : null }
+        : t
+    ),
   }));
 }
 
 /** Links each sample task to its assignee and gives open tasks a due date before the deadline */
 function withTaskDetails(list: SampleHackathon[]): SampleHackathon[] {
+  const DAY = 24 * 60 * 60 * 1000;
   return list.map((h) => {
     const deadline = h.submissionDeadline ? new Date(h.submissionDeadline).getTime() : Date.now();
+    // Done tasks were ticked off on different days between kickoff and the deadline (or yesterday, if sooner)
+    const start = new Date(h.kickoffDate).getTime();
+    const end = Math.min(deadline, Date.now() - DAY);
+    const done = h.tasks.filter((t) => t.completed).length;
     let open = 0;
+    let finished = 0;
     return {
       ...h,
       tasks: h.tasks.map((t) => ({
         ...t,
         assigneeId: h.operatives.find((o) => o.name === t.assigneeName)?.id ?? null,
-        dueDate: t.completed ? null : new Date(deadline - ++open * 24 * 60 * 60 * 1000).toISOString(),
+        dueDate: t.completed ? null : new Date(deadline - ++open * DAY).toISOString(),
+        completedAt: t.completed ? new Date(start + ((end - start) * ++finished) / (done + 1)).toISOString() : null,
+        completedBy: null,
       })),
     };
   });

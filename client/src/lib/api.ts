@@ -1,5 +1,6 @@
 import {
   AppNotification,
+  DiscoverEvent,
   FriendsOverview,
   GitHubAccess,
   GitHubRepoChoice,
@@ -15,6 +16,8 @@ import {
   ProjectView,
   ProfileSettings,
   PublicProfile,
+  TeamActivity,
+  TeammateCandidate,
   TeamInvite,
 } from './types';
 
@@ -71,6 +74,15 @@ const recentlyLoaded = <T,>(url: string) => recent.get(url) as T | undefined;
 // Counts changes, so a read that was already under way when something changed is not remembered
 let changes = 0;
 
+/** The browser's time zone, which the server keeps for activity days and reminder times */
+const timeZone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+};
+
 async function request<T>(url: string, init?: RequestInit & { background?: boolean }): Promise<T> {
   const { background, ...options } = init ?? {};
   const isRead = (options.method ?? 'GET').toUpperCase() === 'GET';
@@ -87,7 +99,7 @@ async function request<T>(url: string, init?: RequestInit & { background?: boole
   try {
     res = await fetch(url, {
       ...options,
-      headers: { 'Content-Type': 'application/json', ...options.headers },
+      headers: { 'Content-Type': 'application/json', 'X-Time-Zone': timeZone(), ...options.headers },
     });
   } catch {
     throw new ApiError(
@@ -156,7 +168,7 @@ export interface PushConfig {
   telegram: boolean;
 }
 
-export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines';
+export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines' | 'activity';
 
 export interface PushSettings {
   prefs: Record<PushTopic, boolean>;
@@ -229,6 +241,19 @@ export const api = {
     request<{ hackathons: HackathonView[] }>('/api/hackathons').then((r) => r.hackathons),
   getHackathon: (id: string) =>
     request<{ hackathon: HackathonView }>(`/api/hackathons/${encodeURIComponent(id)}`).then((r) => r.hackathon),
+  discoverEvents: (q: string) =>
+    request<{ events: DiscoverEvent[] }>(`/api/events?q=${encodeURIComponent(q)}`).then((r) => r.events),
+  listHackathon: (hackathonId: string) =>
+    request<{ event: DiscoverEvent }>(`/api/events/from-hackathon/${encodeURIComponent(hackathonId)}`, { method: 'POST' }).then(
+      (r) => r.event
+    ),
+  unlistEvent: (eventId: string) => request<{ ok: true }>(`/api/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' }),
+  addDiscoverEvent: (eventId: string) =>
+    request<{ hackathon: HackathonView }>(`/api/events/${encodeURIComponent(eventId)}/add`, { method: 'POST' }).then(
+      (r) => r.hackathon
+    ),
+  getTeamActivity: (id: string) =>
+    request<{ activity: TeamActivity[] }>(`/api/hackathons/${encodeURIComponent(id)}/activity`).then((r) => r.activity),
   createHackathon: (h: HackathonView) =>
     request<{ hackathon: HackathonView }>('/api/hackathons', {
       method: 'POST',
@@ -297,10 +322,14 @@ export const api = {
     hiddenHackathonIds?: string[];
     shownProjectIds?: string[];
     links?: Record<string, string>;
+    lookingForTeam?: boolean;
+    skills?: string[];
   }) =>
     request<{ profile: ProfileSettings }>('/api/profile/me', { method: 'PATCH', body: JSON.stringify(changes) }).then(
       (r) => r.profile
     ),
+  searchTeammates: (q: string) =>
+    request<{ people: TeammateCandidate[] }>(`/api/profile/teammates/search?q=${encodeURIComponent(q)}`).then((r) => r.people),
   publicProfile: (handle: string) =>
     request<{ profile: PublicProfile }>(`/api/profile/${encodeURIComponent(handle)}`).then((r) => r.profile),
 
