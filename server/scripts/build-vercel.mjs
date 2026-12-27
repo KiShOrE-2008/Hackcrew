@@ -90,8 +90,8 @@ writeFileSync(
           continue: true,
         },
         { src: '^/download/hackcrew\\.json$', headers: { 'Cache-Control': 'no-cache' }, continue: true },
-        // Shared profile and invite links: the function fills in their own link preview (server/src/share-preview.ts)
-        { src: '^/(u|invite)/[^/]+/?$', dest: '/api' },
+        // Shared profile, project and invite links: the function fills in their own link preview (server/src/share-preview.ts)
+        { src: '^/(u|p|invite)/[^/]+/?$', dest: '/api' },
         // Every API request goes to the Express function, which sees the original path
         { src: '^/api(/.*)?$', dest: '/api' },
         { handle: 'filesystem' },

@@ -48,7 +48,8 @@ function TaskCard({
             title={`${priority.label} priority`}
             aria-hidden="true"
           />
-          <span className={`text-sm leading-snug ${done ? 'text-ink-3 line-through' : 'text-ink'}`}>{task.title}</span>
+          <span className={`min-w-0 flex-1 text-sm leading-snug ${done ? 'text-ink-3 line-through' : 'text-ink'}`}>{task.title}</span>
+          {task.number && <span className="mt-0.5 shrink-0 text-[0.6875rem] tabular-nums text-ink-3">C-{task.number}</span>}
         </span>
         <span className="sr-only">, {priority.label} priority</span>
         {(milestone || task.dueDate || assignee || task.pullRequest) && (

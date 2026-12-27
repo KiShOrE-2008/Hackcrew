@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router';
 import { Navbar } from '@/components/Navbar';
+import { GettingStarted } from '@/components/GettingStarted';
 import { DeadlineTimeline } from '@/components/DeadlineTimeline';
 import { HackathonRow } from '@/components/HackathonRow';
 import { HackathonFormModal } from '@/components/HackathonFormModal';
@@ -10,7 +12,7 @@ import {
   getBrowserSavedHackathons,
 } from '@/lib/mock-data';
 import { api, conflictCopy } from '@/lib/api';
-import { describeDeadline, daysUntil, generateId, isOverdue } from '@/lib/utils';
+import { describeDeadline, generateId, isOverdue } from '@/lib/utils';
 import { CalendarPlus, Plus } from 'lucide-react';
 import { InlineError } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
@@ -145,7 +147,7 @@ export default function DashboardPage() {
 
   // Summary line
   const upcoming = hackathons
-    .filter((h) => !isFinished(h) && (daysUntil(h.submissionDeadline) ?? -1) >= 0)
+    .filter((h) => !isFinished(h) && h.submissionDeadline && !isOverdue(h))
     .sort(byUrgency);
   const overdueCount = hackathons.filter(isOverdue).length;
   const activeCount = hackathons.filter((h) => !isFinished(h)).length;
@@ -210,6 +212,8 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {loaded && <GettingStarted hackathons={hackathons} onAddHackathon={() => setIsNewModalOpen(true)} />}
+
         <DeadlineTimeline hackathons={hackathons} />
 
         {loaded && hackathons.length === 0 ? (
@@ -246,6 +250,13 @@ export default function DashboardPage() {
                     <CalendarPlus className="w-4 h-4" />
                     Export deadlines
                   </a>
+                  <Link
+                    to="/profile?section=notifications"
+                    className="inline-flex items-center gap-1 text-sm text-accent hover:underline"
+                    title="A calendar link that keeps itself up to date"
+                  >
+                    Subscribe
+                  </Link>
                 </div>
                 <div role="tablist" aria-label="Filter hackathons" className="flex flex-wrap gap-1">
                   {FILTERS.map((f) => {

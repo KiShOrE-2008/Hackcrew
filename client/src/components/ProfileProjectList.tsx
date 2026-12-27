@@ -31,7 +31,15 @@ export const ProfileProjectList: React.FC<Props> = ({ projects, onToggleShown })
                   {p.title}
                 </Link>
               ) : (
-                <h3 className="font-medium text-ink">{p.title}</h3>
+                <h3 className="font-medium text-ink">
+                  {p.hasPage ? (
+                    <Link to={`/p/${p.id}`} className="hover:text-accent">
+                      {p.title}
+                    </Link>
+                  ) : (
+                    p.title
+                  )}
+                </h3>
               )}
               <span className={`text-xs font-medium rounded-md px-2 py-0.5 ${meta.badge}`}>
                 {meta.label}

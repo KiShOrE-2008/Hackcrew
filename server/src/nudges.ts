@@ -2,6 +2,7 @@
  * Activity notifications, for people who switched the "Your activity" topic on:
  *   - on Monday mornings, a summary of the past week (skipped when the week was empty)
  *   - on a day with nothing done yet while a streak of 2 or more days is running, a nudge to keep it going
+ *   - each morning, for a team lead, what each teammate got done the day before on their running hackathons
  *
  * Days and hours follow each person's own time zone (sent by their browser), so this can run at any interval: from
  * the daily Vercel cron, an hourly scheduler or the in-process timer. Each note is claimed on the user before it
@@ -11,6 +12,7 @@ import { collections } from './db.js';
 import { localDay, safeTimeZone } from './heatmap-svg.js';
 import { notify } from './push.js';
 import { loadProfile, profileActivity } from './routes/profile.js';
+import { teamActivityOf } from './activity.js';
 import type { UserDoc } from './models.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -112,6 +114,37 @@ export async function sendActivityNudges(now = new Date()) {
         });
         if (reached) sent++;
       }
+    }
+    // Yesterday on each running hackathon this person leads, when the team did anything
+    const yesterday = shiftDay(today, -1);
+    for (const h of hackathonDocs) {
+      if (!h.ownerId.equals(user._id) || (h.memberIds ?? []).length === 0) continue;
+      const started = localDay(new Date(h.kickoffDate), timeZone) <= yesterday;
+      const open = !h.submissionDeadline || localDay(new Date(h.submissionDeadline), timeZone) >= yesterday;
+      if (!started || !open) continue;
+      const events = (await teamActivityOf(h, user._id)).filter((e) => localDay(new Date(e.at), timeZone) === yesterday);
+      if (!events.length) continue;
+      const byPerson = new Map<string, { tasks: number; updates: number; commits: number }>();
+      for (const e of events) {
+        const p = byPerson.get(e.operativeId) ?? { tasks: 0, updates: 0, commits: 0 };
+        if (e.kind === 'task') p.tasks++;
+        else if (e.kind === 'commit') p.commits++;
+        else p.updates++;
+        byPerson.set(e.operativeId, p);
+      }
+      const nameOf = (id: string) => h.operatives.find((o) => o.id === id)?.name.split(' ')[0] ?? 'Someone';
+      const lines = [...byPerson].map(([id, p]) =>
+        `${nameOf(id)}: ${[p.tasks && plural(p.tasks, 'task'), p.updates && plural(p.updates, 'update'), p.commits && plural(p.commits, 'commit')].filter(Boolean).join(', ')}`
+      );
+      if (!(await claim(user, `team:${h._id.toHexString()}:${today}`))) continue;
+      const reached = await notify([user._id], {
+        topic: 'activity',
+        title: `Yesterday on ${h.title}`,
+        body: lines.join(' · '),
+        url: `/dashboard/hackathons/${h._id.toHexString()}`,
+        tag: `team-${h._id.toHexString()}`,
+      });
+      if (reached) sent++;
     }
   }
   return { checked: people.length, sent };

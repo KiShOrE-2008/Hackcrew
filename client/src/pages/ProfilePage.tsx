@@ -10,6 +10,7 @@ import { ProfileLinks } from '@/components/ProfileLinks';
 import { NotificationSettings } from '@/components/NotificationSettings';
 import { GitHubRepoAccess } from '@/components/GitHubRepoAccess';
 import { AndroidDownload } from '@/components/AndroidDownload';
+import { CalendarSubscription } from '@/components/CalendarSubscription';
 import { GitHubLogo, GoogleLogo } from '@/components/ProviderLogos';
 import { api, type CurrentUser } from '@/lib/api';
 import { isNativeApp } from '@/lib/pwa';
@@ -472,7 +473,12 @@ export default function ProfilePage() {
               </>
             )}
 
-            {section === 'notifications' && <NotificationSettings userId={user.id} onToast={addToast} />}
+            {section === 'notifications' && (
+              <>
+                <NotificationSettings userId={user.id} onToast={addToast} />
+                <CalendarSubscription onToast={addToast} />
+              </>
+            )}
 
             {section === 'account' && (
               <>

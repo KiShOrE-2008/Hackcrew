@@ -9,7 +9,8 @@ const TOPICS: { id: PushTopic; label: string; hint: string }[] = [
   { id: 'deadlines', label: 'Deadlines', hint: 'Before a submission closes (the days you picked for each hackathon)' },
   { id: 'invites', label: 'Invitations and teammates', hint: 'Invited to a team or project, and when someone joins yours' },
   { id: 'friends', label: 'Friend requests', hint: 'Someone wants to be your friend, or accepted your request' },
-  { id: 'tasks', label: 'Cards assigned to you', hint: 'A teammate gives you a card on a project board' },
+  { id: 'tasks', label: 'Cards and mentions', hint: 'A teammate gives you a card, or mentions you in a comment' },
+  { id: 'chat', label: 'Team chat', hint: 'When you are mentioned, and new messages while you are away (at most one every few minutes)' },
   {
     id: 'activity',
     label: 'Your activity',

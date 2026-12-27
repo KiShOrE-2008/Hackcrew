@@ -12,6 +12,15 @@ import { notificationsRouter } from './routes/notifications.js';
 import { cronRouter } from './routes/cron.js';
 import { profileRouter } from './routes/profile.js';
 import { eventsRouter } from './routes/events.js';
+import { commentsRouter } from './routes/comments.js';
+import { calendarRouter } from './routes/calendar.js';
+import { reportError } from './monitoring.js';
+import { filesRouter } from './routes/files.js';
+import { adminRouter } from './routes/admin.js';
+import { showcaseRouter, showcaseSettingsRouter } from './routes/showcase.js';
+import { chatRouter } from './routes/chat.js';
+import { moneyRouter } from './routes/money.js';
+import { leaderboardRouter } from './routes/leaderboard.js';
 import { friendsRouter } from './routes/friends.js';
 import { githubRouter, githubWebhookRouter } from './routes/github.js';
 import { projectsRouter } from './routes/projects.js';
@@ -34,22 +43,35 @@ app.use('/api/telegram/webhook', telegramWebhookRouter);
 app.use('/api', apiRateLimit);
 app.use('/api/auth', authRouter);
 app.use('/api/hackathons', hackathonsRouter);
+app.use('/api/hackathons', moneyRouter);
 app.use('/api/events', eventsRouter);
+app.use('/api/comments', commentsRouter);
+app.use('/api/chat', chatRouter);
+app.use('/api/calendar', calendarRouter);
+app.use('/api/files', filesRouter);
+app.use('/api/admin', adminRouter);
 app.use('/api/invites', invitesRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/profile', profileRouter);
 app.use('/api/friends', friendsRouter);
+app.use('/api/friends', leaderboardRouter);
 app.use('/api/projects', projectsRouter);
+app.use('/api/projects', showcaseSettingsRouter);
+app.use('/api/showcase', showcaseRouter);
 app.use('/api/github', githubRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/telegram', telegramRouter);
 app.use('/api/cron', cronRouter);
+// Settings the pages need at start: the public Sentry DSN, when error monitoring is on
+app.get('/api/client-config', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=300').json({ sentryDsn: env.sentryDsn ?? null, environment: env.sentryEnvironment });
+});
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-// Shared profile and invite links: the page with their own link preview (see share-preview.ts)
-app.get(['/u/:handle', '/invite/:token'], sharePreview);
+// Shared profile, project and invite links: the page with their own link preview (see share-preview.ts)
+app.get(['/u/:handle', '/invite/:token', '/p/:projectId'], sharePreview);
 
 // In production the built React app is served from the same origin as the API
 const clientDist = fileURLToPath(new URL('../../client/dist/', import.meta.url));
@@ -80,7 +102,7 @@ if (env.isProduction && existsSync(clientDist)) {
 }
 
 // Express 5 forwards errors thrown in async handlers here
-app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+app.use(async (err: unknown, req: Request, res: Response, _next: NextFunction) => {
   if (isDbUnreachable(err)) {
     console.error(`Cannot reach MongoDB at ${describeMongoUri()}. Start it with "npm run db" or fix MONGODB_URI.`);
     res.status(503).json({
@@ -99,6 +121,8 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     return;
   }
   console.error(err);
+  const status500 = ((err as { status?: number })?.status ?? 500) >= 500;
+  if (status500) await reportError(err, { method: req.method, path: req.path });
   const message =
     err instanceof Error && /MONGODB_URI|SESSION_SECRET/.test(err.message)
       ? err.message

@@ -3,8 +3,8 @@
  *
  * - Pages (navigations): network first, so people always get the latest version; the saved copy of the app
  *   is used only when offline, and the app then shows its "Can't reach Hackcrew" screen.
- * - /api: never cached. Hackathons, tasks and profiles always come from the server, so nothing private is
- *   kept on the device and nothing goes stale.
+ * - /api: never cached here. The page itself keeps a copy of your own hackathons, projects and tasks for when
+ *   there is no connection, and erases it when you sign out (client/src/lib/offline.ts).
  * - Built code in /assets (file names change with every build): cache first.
  * - Icons, the manifest and Google Fonts: served from the cache and refreshed in the background.
  *

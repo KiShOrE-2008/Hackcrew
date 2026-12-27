@@ -145,6 +145,7 @@ function profileProjects(user: UserDoc, docs: ProjectDoc[], hackathonList: Profi
     hackathonTitle: d.hackathonId ? (hackathonTitles.get(d.hackathonId.toHexString()) ?? null) : null,
     position: d.ownerId.equals(user._id) ? 'Owner' : 'Collaborator',
     progress: projectProgress(d.tasks),
+    hasPage: Boolean(d.showcase && d.status !== 'archived'),
     shown: shown.has(d._id.toHexString()),
   }));
 }
@@ -256,7 +257,7 @@ async function publicUser(raw: string) {
 }
 
 /** What a public profile shows: hackathons not hidden, projects chosen and not archived, and their activity */
-async function publicParts(user: UserDoc) {
+export async function publicParts(user: UserDoc) {
   const { hackathonDocs, projectDocs, list, projectList } = await loadProfile(user);
   const visible = list.filter((h) => !h.hidden).map(({ hidden: _hidden, ...rest }) => rest);
   const shown = projectList.filter((p) => p.shown && p.status !== 'archived');

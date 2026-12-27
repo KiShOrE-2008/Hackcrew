@@ -4,6 +4,7 @@ import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { accessFilter, toHackathonView } from '../models.js';
 import { heldInviteLabels } from '../held-invites.js';
+import { FOLLOW_DAYS, followDate } from '../event-reminders.js';
 import type { AppNotification } from '../../../client/src/lib/types.js';
 
 export const notificationsRouter = Router();
@@ -113,6 +114,29 @@ notificationsRouter.get('/', async (_req, res) => {
         });
       }
     }
+  }
+
+  // Discover listings followed without adding them, once registration is about to close
+  const { events } = await collections();
+  const followed = await events
+    .find({ 'followers.userId': userId, submissionDeadline: { $gt: new Date(now).toISOString() } })
+    .limit(50)
+    .toArray();
+  for (const e of followed) {
+    const date = followDate(e, now);
+    if (!date) continue;
+    const at = Date.parse(date.at);
+    const from = at - Math.max(...FOLLOW_DAYS) * DAY;
+    if (from > now) continue;
+    items.push({
+      id: `followed:${e._id.toHexString()}:${date.at}`,
+      kind: 'system',
+      title: `${date.label} for ${e.title} ${relative(at, now)}`,
+      description: 'You asked to be reminded. Register on its website, or add it from Discover.',
+      time: new Date(from).toISOString(),
+      hackathonId: null,
+      link: '/discover',
+    });
   }
 
   // Friend requests and team invites from friends lead to the Friends page

@@ -6,6 +6,8 @@ import { InlineError } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
 import { ToastContainer } from '@/components/ToastContainer';
 import { ProjectFormModal } from '@/components/project/ProjectFormModal';
+import { useUnread } from '@/lib/unread';
+import { UnreadBadge } from '@/components/UnreadBadge';
 import { api } from '@/lib/api';
 import { ProjectStatus, ProjectSummary, ToastMessage } from '@/lib/types';
 import { PROJECT_STATUS_META, dueLabel } from '@/lib/project';
@@ -25,6 +27,7 @@ const FILTERS: { id: Filter; label: string; test: (p: ProjectSummary) => boolean
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function ProjectCard({ project, now }: { project: ProjectSummary; now: number }) {
+  const unread = useUnread().get(project.id)?.count;
   const meta = PROJECT_STATUS_META[project.status];
   const { counts } = project;
   return (
@@ -40,7 +43,10 @@ function ProjectCard({ project, now }: { project: ProjectSummary; now: number })
             </h2>
             {project.tagline && <p className="mt-0.5 text-sm text-ink-2 line-clamp-2">{project.tagline}</p>}
           </div>
-          <span className={`shrink-0 text-xs font-medium rounded-md px-2 py-1 ${meta.badge}`}>{meta.label}</span>
+          <span className="flex shrink-0 items-center gap-2">
+            <UnreadBadge count={unread} />
+            <span className={`text-xs font-medium rounded-md px-2 py-1 ${meta.badge}`}>{meta.label}</span>
+          </span>
         </div>
 
         {project.hackathon && (

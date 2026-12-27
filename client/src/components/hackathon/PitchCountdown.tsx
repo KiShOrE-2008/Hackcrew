@@ -28,11 +28,12 @@ export const PitchCountdown: React.FC<Props> = ({ hackathon, onClose }) => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.fullscreenElement) onClose();
     };
-    document.addEventListener('keydown', onKey);
+    // On window, where Android's back button sends its Escape (lib/native.ts)
+    window.addEventListener('keydown', onKey);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
-      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey);
       document.body.style.overflow = overflow;
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
       before?.focus();

@@ -129,7 +129,7 @@ export async function readRepository(
   token?: string,
   // More than one page reads older commits too, for the heatmaps; done once, when a repository is first read
   commitPages = 1
-): Promise<Pick<ProjectGitHub, 'info' | 'commits' | 'pulls' | 'private'> & { commitLog: CommitStamp[] }> {
+): Promise<Pick<ProjectGitHub, 'info' | 'commits' | 'pulls' | 'private'> & { commitLog: CommitStamp[]; messages: CommitMessage[] }> {
   const info = await githubCall<RawRepo>(`/repos/${repo}`, { token });
   if (info.private && !token) throw new GitHubError(NOT_READABLE, 404);
   const [commits, pulls] = await Promise.all([
@@ -168,10 +168,18 @@ export async function readRepository(
     ),
     pulls: pulls.map(toPull),
     // Commits GitHub could not match to an account (an unknown email) have no author and are left out
+    messages: [...commits, ...older].map((c) => ({ sha: c.sha, message: c.commit.message.slice(0, 2000), at: c.commit.author?.date ?? '' })),
     commitLog: [...commits, ...older].flatMap((c) =>
       c.author?.id && c.commit.author?.date ? [{ sha: c.sha, githubId: c.author.id, at: c.commit.author.date }] : []
     ),
   };
+}
+
+/** A commit's full message, read to find cards it finishes; not stored */
+export interface CommitMessage {
+  sha: string;
+  message: string;
+  at: string;
 }
 
 // How many pages of commits the first read of a repository goes back
@@ -185,4 +193,16 @@ export function mergeCommitLog(kept: CommitStamp[] | undefined, read: CommitStam
   const bySha = new Map<string, CommitStamp>();
   for (const c of [...read, ...(kept ?? [])]) if (!bySha.has(c.sha)) bySha.set(c.sha, c);
   return [...bySha.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, MAX_COMMIT_LOG);
+}
+
+// "done C-12", "fixes c12", "closes C-3 and C-4": a finishing word, then one or more card numbers
+const FINISHES = /\b(?:close[sd]?|fix(?:e[sd])?|done|finish(?:e[sd])?|resolve[sd]?|complete[sd]?)\b[:\s]+((?:c-?\d{1,5}(?:\s*(?:,|and|&)\s*)?)+)/gi;
+
+/** The card numbers a commit message says it finishes */
+export function cardsFinishedBy(message: string) {
+  const numbers = new Set<number>();
+  for (const match of message.matchAll(FINISHES)) {
+    for (const ref of match[1].matchAll(/c-?(\d{1,5})/gi)) numbers.add(Number(ref[1]));
+  }
+  return numbers;
 }

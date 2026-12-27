@@ -1,4 +1,5 @@
 import type { GitHubConnection } from './github-app.js';
+import { env } from './env.js';
 import type { CommitStamp } from './github.js';
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
@@ -43,11 +44,15 @@ export interface UserDoc {
   // Profile links by platform (see social-links.ts), stored as full https URLs
   links?: Record<string, string>;
   // Device notifications switched off by topic (friends, invites, tasks, deadlines); missing means on
-  notificationPrefs?: Partial<Record<'friends' | 'invites' | 'tasks' | 'deadlines' | 'activity', boolean>>;
+  notificationPrefs?: Partial<Record<'friends' | 'invites' | 'tasks' | 'deadlines' | 'activity' | 'chat', boolean>>;
+  // Hash of the secret in the person's calendar subscription link; changing it turns the old link off
+  calendarTokenHash?: string;
   // The browser's time zone (e.g. "Asia/Kolkata"), so days and evening reminders follow the person's clock
   timeZone?: string;
   // Activity notifications already sent ("week:2026-12-28", "streak:2026-12-26"), the latest few
   nudgesSent?: string[];
+  // Joined the friends leaderboard, which shows their totals and streaks to friends who joined too
+  onLeaderboard?: boolean;
   // Shown on the public profile and in the teammate search
   lookingForTeam?: boolean;
   skills?: string[];
@@ -60,8 +65,23 @@ export interface UserDoc {
 }
 
 // Hackathons are stored as one document each, with tasks and team embedded
-export type HackathonDoc = Omit<HackathonView, 'id' | 'role' | 'version'> & {
+/** An idea on a hackathon's idea board */
+export interface IdeaDoc {
+  id: string;
+  title: string;
+  description: string;
+  authorId: string;
+  authorName: string;
+  // Account ids of the teammates who voted for it
+  votes: string[];
+  createdAt: string;
+}
+
+export type HackathonDoc = Omit<HackathonView, 'id' | 'role' | 'version' | 'ideas'> & {
   _id: ObjectId;
+  ideas?: IdeaDoc[];
+  // The idea chosen as the project (its title and description became the problem statement)
+  chosenIdeaId?: string;
   ownerId: ObjectId;
   // Accounts that accepted an invite and can view and edit the hackathon
   memberIds: ObjectId[];
@@ -133,11 +153,78 @@ export interface ProjectDoc {
     installationId?: number;
     // Who committed when, for the activity heatmaps; never sent to the page
     commitLog?: CommitStamp[];
+    // The commits seen by the last successful read, so only newer ones can move cards. Missing until there was one
+    readShas?: string[];
   };
+  // Its public page at /p/<id>, when the owner turned it on, with the pictures chosen for it (see routes/showcase.ts)
+  showcase?: { screenshots: ObjectId[]; publishedAt: Date };
+  // The highest card number handed out so far (see ProjectTask.number)
+  cardCounter?: number;
   // Who picked the repository from their connected GitHub; it is read with their access while they are on the project
   repoLinkedBy?: ObjectId;
   createdAt: Date;
   updatedAt: Date;
+  expiresAt?: Date;
+}
+
+/** A file on a hackathon task or a project card, kept in Vercel Blob (see routes/files.ts) */
+export interface FileDoc {
+  _id: ObjectId;
+  kind: 'hackathon' | 'project';
+  parentId: ObjectId;
+  itemId: string;
+  uploaderId: ObjectId;
+  uploaderName: string;
+  name: string;
+  size: number;
+  contentType: string;
+  // The private blob's address and path in the store
+  url: string;
+  pathname: string;
+  createdAt: Date;
+}
+
+/** A message in the chat of a hackathon's team or a project (see routes/chat.ts) */
+export interface ChatMessageDoc {
+  _id: ObjectId;
+  kind: 'hackathon' | 'project';
+  parentId: ObjectId;
+  authorId: ObjectId;
+  authorName: string;
+  text: string;
+  createdAt: Date;
+  // Moves on every edit and deletion, so open chats pick those up too
+  updatedAt: Date;
+  editedAt?: Date;
+  deletedAt?: Date;
+  // A year after it was sent, or with the demo account
+  expiresAt: Date;
+}
+
+/** How far one person has read one chat */
+export interface ChatReadDoc {
+  _id: ObjectId;
+  userId: ObjectId;
+  parentId: ObjectId;
+  readAt?: Date;
+  // Last had the chat open in front of them, and was last notified about it
+  seenAt?: Date;
+  notifiedAt?: Date;
+}
+
+/** A comment on a hackathon task or a project card (see routes/comments.ts) */
+export interface CommentDoc {
+  _id: ObjectId;
+  kind: 'hackathon' | 'project';
+  // The hackathon or project, and the task or card in it
+  parentId: ObjectId;
+  itemId: string;
+  authorId: ObjectId;
+  authorName: string;
+  text: string;
+  mentions: ObjectId[];
+  createdAt: Date;
+  // Demo comments go with the demo account
   expiresAt?: Date;
 }
 
@@ -157,6 +244,10 @@ export interface EventDoc {
   hackathonId: ObjectId;
   // People who added it to their own hackathons
   addedBy: ObjectId[];
+  // People who want a reminder before registration closes, with the reminders each has had ("<date>|<days>")
+  followers?: { userId: ObjectId; sent: string[] }[];
+  // People who reported it as spam or wrong; it is hidden from others once it has HIDE_AFTER_REPORTS
+  reports?: { userId: ObjectId; reason: string; at: Date }[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -176,7 +267,7 @@ export const friendPairKey = (a: ObjectId, b: ObjectId) => [a.toHexString(), b.t
 
 export const DEFAULT_SUBMISSION: SubmissionLinks = { repoUrl: '', demoVideoUrl: '', deckUrl: '', projectUrl: '' };
 export const DEFAULT_RESULT: HackathonResult = { outcome: 'pending', placement: '', prize: '', notes: '' };
-export const DEFAULT_RETRO: HackathonRetro = { wentWell: '', change: '' };
+export const DEFAULT_RETRO: Required<HackathonRetro> = { wentWell: '', change: '', judgeNotes: '', scores: [] };
 export const DEFAULT_REMINDERS: ReminderSettings = { enabled: true, daysBefore: [7, 3, 1] };
 
 /** Weighted share of completed tasks, as a whole percentage */
@@ -201,6 +292,8 @@ export function toHackathonView(doc: HackathonDoc, viewerId?: ObjectId): Hackath
     remindersSent: _remindersSent,
     lastTeamEmailAt: _lastTeamEmailAt,
     submittedAt: _submittedAt,
+    ideas,
+    chosenIdeaId,
     createdAt: _createdAt,
     updatedAt: _updatedAt,
     expiresAt: _expiresAt,
@@ -231,12 +324,29 @@ export function toHackathonView(doc: HackathonDoc, viewerId?: ObjectId): Hackath
       completedAt: t.completedAt ?? null,
       completedBy: t.completedBy ?? null,
     })),
+    ideas: (ideas ?? [])
+      .map((i) => ({
+        id: i.id,
+        title: i.title,
+        description: i.description,
+        authorName: i.authorName,
+        votes: i.votes.length,
+        voted: Boolean(viewerId && i.votes.includes(viewerId.toHexString())),
+        canRemove: Boolean(viewerId && (i.authorId === viewerId.toHexString() || ownerId.equals(viewerId))),
+        chosen: i.id === chosenIdeaId,
+        createdAt: i.createdAt,
+      }))
+      .reverse(),
     listedEventId: fields.listedEventId ?? null,
     fromEventId: fields.fromEventId ?? null,
     role: viewerId && !ownerId.equals(viewerId) ? 'member' : 'owner',
     version: version ?? 0,
   };
 }
+
+/** Whether the account may open the admin page: a verified email listed in ADMIN_EMAILS */
+export const isAdmin = (user: Pick<UserDoc, 'email' | 'emailVerified' | 'isDemo'>) =>
+  Boolean(user.emailVerified && !user.isDemo && env.adminEmails.includes(user.email.toLowerCase()));
 
 export function toPublicUser(user: UserDoc) {
   return {
@@ -250,12 +360,13 @@ export function toPublicUser(user: UserDoc) {
     hasGithub: Boolean(user.githubId),
     emailVerified: Boolean(user.emailVerified),
     isDemo: Boolean(user.isDemo),
+    isAdmin: isAdmin(user),
     createdAt: user.createdAt.toISOString(),
     expiresAt: user.expiresAt?.toISOString() ?? null,
   };
 }
 
-export type HackathonFields = Omit<HackathonView, 'id' | 'code' | 'role' | 'version'>;
+export type HackathonFields = Omit<HackathonView, 'id' | 'code' | 'role' | 'version' | 'ideas'>;
 
 /** New hackathon documents for a user, in the given order (newest first when listed) */
 export function toHackathonDocs(list: HackathonFields[], ownerId: ObjectId, expiresAt?: Date): HackathonDoc[] {
@@ -324,6 +435,19 @@ const resultSchema = z.object({
 const retroSchema = z.object({
   wentWell: z.string().max(3000).default(''),
   change: z.string().max(3000).default(''),
+  judgeNotes: z.string().max(3000).default(''),
+  scores: z
+    .array(
+      z
+        .object({
+          criterion: z.string().trim().min(1).max(60),
+          score: z.number().min(0).max(1000),
+          outOf: z.number().positive().max(1000),
+        })
+        .refine((s) => s.score <= s.outOf, 'A score cannot be higher than its maximum')
+    )
+    .max(12)
+    .default([]),
 });
 
 const remindersSchema = z.object({

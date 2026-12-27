@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Search, Plus, Bell, LogOut, User } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
+import { useUnread } from '@/lib/unread';
+import { UnreadBadge } from './UnreadBadge';
 import { api, type CurrentUser } from '@/lib/api';
 import { AppNotification } from '@/lib/types';
 import { getInitials } from '@/lib/utils';
@@ -42,7 +44,7 @@ const NAV_ITEMS = [
 ];
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
-  `tap px-3 h-8 inline-flex items-center rounded-lg text-sm whitespace-nowrap transition-colors ${
+  `tap px-3 h-8 inline-flex items-center gap-1.5 rounded-lg text-sm whitespace-nowrap transition-colors ${
     isActive ? 'bg-sunken text-ink font-medium' : 'text-ink-2 hover:text-ink hover:bg-sunken'
   }`;
 
@@ -100,6 +102,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onAddHackathon, searchQuery, onS
       window.removeEventListener('hackathons-changed', loadNotifications);
     };
   }, [loadNotifications]);
+
+  // Unread chat messages show on the tab that leads to them
+  const chats = useUnread();
+  const chatCount = (to: string) => {
+    const kind = to === '/dashboard' ? 'hackathon' : to === '/projects' ? 'project' : null;
+    return kind ? [...chats.values()].reduce((n, r) => n + (r.kind === kind ? r.count : 0), 0) : 0;
+  };
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -177,9 +186,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onAddHackathon, searchQuery, onS
 
           {/* The links share the top row only where there is room for them, the search and the buttons (1024px+) */}
           <nav aria-label="Main" className="hidden lg:flex items-center gap-1">
-            {NAV_ITEMS.map((item) => (
+            {[...NAV_ITEMS, ...(user?.isAdmin ? [{ to: '/admin', label: 'Admin' }] : [])].map((item) => (
               <NavLink key={item.to} to={item.to} className={navClass} end={item.to !== '/projects'} onClick={onNavClick(item.to)}>
                 {item.label}
+                <UnreadBadge count={chatCount(item.to)} />
               </NavLink>
             ))}
           </nav>
@@ -232,9 +242,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onAddHackathon, searchQuery, onS
         {/* Phones and tablets: the main links get their own row */}
         <nav aria-label="Main" className="lg:hidden border-t border-rule">
           <div className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 py-1.5 flex gap-1 overflow-x-auto">
-            {NAV_ITEMS.map((item) => (
+            {[...NAV_ITEMS, ...(user?.isAdmin ? [{ to: '/admin', label: 'Admin' }] : [])].map((item) => (
               <NavLink key={item.to} to={item.to} className={navClass} end={item.to !== '/projects'} onClick={onNavClick(item.to)}>
                 {item.label}
+                <UnreadBadge count={chatCount(item.to)} />
               </NavLink>
             ))}
           </div>

@@ -3,7 +3,10 @@
  * Vercel serves the built React site itself, and starts nothing in the background, so reminder emails come
  * from Vercel Cron calling /api/cron/reminders (see scripts/build-vercel.mjs)
  */
+import { startMonitoring } from './monitoring.js';
 import { app } from './app.js';
+
+startMonitoring();
 import { backfillUsernames } from './usernames.js';
 
 // Accounts from before usernames existed get one; a quick no-op once they all have one

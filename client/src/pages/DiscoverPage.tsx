@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { CalendarPlus, ExternalLink, Search } from 'lucide-react';
+import { Bell, BellRing, CalendarPlus, ExternalLink, Search } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { InlineError } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
@@ -72,6 +72,40 @@ export default function DiscoverPage() {
     }
   };
 
+  const follow = async (event: DiscoverEvent) => {
+    const on = !event.following;
+    setBusy(event.id);
+    try {
+      await api.followEvent(event.id, on);
+      cache.current.clear();
+      setEvents((list) => (list ?? []).map((x) => (x.id === event.id ? { ...x, following: on } : x)));
+      addToast(
+        on ? 'Reminder on' : 'Reminder off',
+        on
+          ? `You'll be reminded 3 days and 1 day before ${event.registrationDeadline ? 'registration closes' : 'it starts'}, in the bell menu and on devices with notifications on.`
+          : `No more reminders about ${event.title}.`
+      );
+    } catch (err) {
+      addToast('Could not change the reminder', errorMessage(err), 'alert');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // The listing whose report choices are open
+  const [reporting, setReporting] = useState<string | null>(null);
+  const report = async (event: DiscoverEvent, reason: 'spam' | 'wrong' | 'other') => {
+    setReporting(null);
+    try {
+      await api.reportEvent(event.id, reason);
+      cache.current.clear();
+      setEvents((list) => (list ?? []).map((x) => (x.id === event.id ? { ...x, reported: true } : x)));
+      addToast('Thanks for reporting it', 'Listings several people report are hidden until someone checks them.');
+    } catch (err) {
+      addToast('Could not send the report', errorMessage(err), 'alert');
+    }
+  };
+
   return (
     <div className="min-h-dvh bg-paper">
       <Navbar />
@@ -133,6 +167,19 @@ export default function DiscoverPage() {
                         <ExternalLink className="w-4 h-4" />
                         Website
                       </a>
+                      {!e.addedHackathonId &&
+                        !e.mine &&
+                        (e.following || !e.registrationDeadline || new Date(e.registrationDeadline) > new Date()) && (
+                          <button
+                            onClick={() => follow(e)}
+                            disabled={busy === e.id}
+                            aria-pressed={e.following}
+                            className="btn btn-secondary text-sm py-1.5"
+                          >
+                            {e.following ? <BellRing className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
+                            {e.following ? 'Reminder on' : 'Remind me'}
+                          </button>
+                        )}
                       {e.addedHackathonId ? (
                         <Link to={`/dashboard/hackathons/${e.addedHackathonId}`} className="btn btn-secondary text-sm py-1.5">
                           In your hackathons
@@ -165,11 +212,43 @@ export default function DiscoverPage() {
                       </dd>
                     </div>
                   </dl>
-                  {e.added > 0 && (
-                    <p className="mt-2 text-xs text-ink-3">
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  {e.added > 0 ? (
+                    <p className="text-xs text-ink-3">
                       {e.added} {e.added === 1 ? 'person has' : 'people have'} added it
                     </p>
+                  ) : (
+                    <span />
                   )}
+                  {!e.mine &&
+                    (e.reported ? (
+                      <span className="text-xs text-ink-3">Reported, thanks</span>
+                    ) : (
+                      reporting === e.id ? (
+                        <span className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="text-ink-3">Report as:</span>
+                          {(
+                            [
+                              ['spam', 'Spam'],
+                              ['wrong', 'Wrong details'],
+                              ['other', 'Something else'],
+                            ] as const
+                          ).map(([reason, label]) => (
+                            <button key={reason} type="button" onClick={() => report(e, reason)} className="btn btn-secondary text-xs py-1">
+                              {label}
+                            </button>
+                          ))}
+                          <button type="button" onClick={() => setReporting(null)} className="btn btn-ghost text-xs py-1">
+                            Cancel
+                          </button>
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => setReporting(e.id)} className="tap-area text-xs text-ink-3 hover:text-danger hover:underline">
+                          Report
+                        </button>
+                      )
+                    ))}
+                  </div>
                 </li>
               ))}
             </ul>

@@ -4,6 +4,8 @@ import type { TaskFields } from '@/lib/api';
 import { BoardColumn, ProjectTask, ProjectView, TaskPriority } from '@/lib/types';
 import { BOARD_COLUMNS, TASK_PRIORITY_META, fromDateInput, timeAgo, toDateInput } from '@/lib/project';
 import { Modal } from './Modal';
+import { CommentThread } from '../CommentThread';
+import { Attachments } from '../Attachments';
 
 interface Props {
   task: ProjectTask;
@@ -63,7 +65,7 @@ export const TaskEditor: React.FC<Props> = ({ task, project, currentUserId, now,
   };
 
   return (
-    <Modal title="Card" onClose={onClose}>
+    <Modal title={task.number ? `Card C-${task.number}` : 'Card'} onClose={onClose}>
       <form onSubmit={handleSubmit} className="px-6 py-6 space-y-4">
         <div>
           <label htmlFor="te-title" className="field-label">
@@ -171,6 +173,12 @@ export const TaskEditor: React.FC<Props> = ({ task, project, currentUserId, now,
               />
             )}
             <p className="mt-1 text-xs text-ink-3">The card moves to Done when this pull request is merged.</p>
+            {task.number && (
+              <p className="mt-1 text-xs text-ink-3">
+                Or finish it from a commit: put <code className="rounded bg-sunken px-1 py-0.5 text-ink-2">done C-{task.number}</code>{' '}
+                in the message. Fixes, closes and resolves work too.
+              </p>
+            )}
           </div>
         )}
         <div>
@@ -216,6 +224,15 @@ export const TaskEditor: React.FC<Props> = ({ task, project, currentUserId, now,
           </div>
         </div>
       </form>
+      <section aria-labelledby="te-comments" className="px-6 pb-6 pt-4 border-t border-rule">
+        <h3 id="te-comments" className="text-sm font-semibold mb-3">
+          Files and comments
+        </h3>
+        <div className="mb-4">
+          <Attachments kind="project" parentId={project.id} itemId={task.id} />
+        </div>
+        <CommentThread kind="project" parentId={project.id} itemId={task.id} people={project.members} />
+      </section>
     </Modal>
   );
 };

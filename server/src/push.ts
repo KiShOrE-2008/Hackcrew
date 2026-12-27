@@ -13,8 +13,8 @@ import { env } from './env.js';
 import { googleAccessToken } from './firebase.js';
 import { sendTelegram } from './telegram.js';
 
-export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines' | 'activity';
-export const PUSH_TOPICS: PushTopic[] = ['friends', 'invites', 'tasks', 'deadlines', 'activity'];
+export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines' | 'activity' | 'chat';
+export const PUSH_TOPICS: PushTopic[] = ['friends', 'invites', 'tasks', 'deadlines', 'activity', 'chat'];
 // Topics that stay off until switched on (the rest are on unless switched off)
 export const OPT_IN_TOPICS = new Set<PushTopic>(['activity']);
 

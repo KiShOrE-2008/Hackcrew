@@ -5,6 +5,7 @@
  */
 import { expect, test, type APIRequestContext, type BrowserContextOptions } from '@playwright/test';
 import { MongoClient, ObjectId } from 'mongodb';
+import { createServer, type Server } from 'node:http';
 
 const MONGODB_URI = process.env.E2E_MONGODB_URI || 'mongodb://127.0.0.1:27017';
 
@@ -37,7 +38,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   // The second account becomes a regular, public account that is looking for a team, with commits on its project
   const client = await MongoClient.connect(MONGODB_URI);
   try {
-    const db = client.db('hackcrew_e2e');
+    const db = client.db(process.env.E2E_MONGODB_DB);
     const _id = new ObjectId(listed.userId);
     await db.collection('users').updateOne(
       { _id },
@@ -158,6 +159,8 @@ test('a public profile has a heatmap picture and shows it is looking for a team'
   await page.goto(`/u/${handle}`);
   await expect(page.getByText('Looking for a team')).toBeVisible();
   await expect(page.getByText('Pitching')).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await context.close();
 });
 
@@ -218,5 +221,437 @@ test('a team lists its hackathon on Discover, and another person adds it', async
   const after = await (await viewer.api.get('/api/events')).json();
   expect(after.events.find((e: { id: string }) => e.id === event.id)).toBeUndefined();
   await lead.close();
+  await context.close();
+});
+
+// --- Comments, card numbers, commits, calendar, helpers -------------------------------------------------------
+
+test('teammates comment on a hackathon task and a project card', async ({ browser }) => {
+  const running = viewer.hackathons.find((h) => h.status === 'in_progress')!;
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  await page.goto(`/dashboard/hackathons/${running.id}`);
+  await page.getByRole('button', { name: /^Comments on / }).first().click();
+  await page.getByPlaceholder(/Add a comment/).fill('Can someone review this? https://example.com/pr');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(page.getByText('Can someone review this?')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'https://example.com/pr' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Comments on .*, 1$/ })).toBeVisible();
+
+  // A project card shows its number and has the same thread
+  await page.goto(`/projects/${viewer.projectId}`);
+  await expect(page.getByText(/^C-\d+$/).first()).toBeVisible();
+  await page.getByText(/^C-\d+$/).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Comments' })).toBeVisible();
+  await dialog.getByPlaceholder(/Add a comment/).fill('Started on this');
+  await dialog.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(dialog.getByText('Started on this')).toBeVisible();
+  await context.close();
+});
+
+test('a commit saying "done C-n" moves that card to Done', async () => {
+  const repo = `e2e/demo-${Date.now().toString(36)}`;
+  // The project already had its repository read once, so new commits count
+  const client = await MongoClient.connect(MONGODB_URI);
+  try {
+    await client
+      .db(process.env.E2E_MONGODB_DB)
+      .collection('projects')
+      .updateOne(
+        { _id: new ObjectId(listed.projectId) },
+        {
+          $set: {
+            'links.repoUrl': `https://github.com/${repo}`,
+            github: { repo, syncedAt: null, error: null, info: null, commits: [], pulls: [], commitLog: [{ sha: 'old0', githubId: GITHUB_ID, at: new Date().toISOString() }], readShas: ['old0'] },
+          },
+          $unset: { repoLinkedBy: '' },
+        }
+      );
+  } finally {
+    await client.close();
+  }
+  const { project } = await (await listed.api.get(`/api/projects/${listed.projectId}`)).json();
+  const card = project.tasks.find((t: { column: string; number?: number }) => t.column !== 'done' && t.number);
+  expect(card).toBeTruthy();
+
+  const commit = (sha: string, message: string) => ({
+    sha,
+    html_url: `https://github.com/${repo}/commit/${sha}`,
+    commit: { message, author: { name: 'Demo', date: new Date().toISOString() } },
+    author: { login: 'demo', id: GITHUB_ID },
+  });
+  const server: Server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    const url = req.url ?? '';
+    if (url.startsWith(`/repos/${repo}/commits`)) {
+      res.end(JSON.stringify([commit('new1', `Add the login screen\n\ndone C-${card.number}`), commit('old0', 'Start')]));
+    } else if (url.startsWith(`/repos/${repo}/pulls`)) res.end('[]');
+    else if (url.startsWith(`/repos/${repo}`)) {
+      res.end(JSON.stringify({ private: false, description: '', default_branch: 'main', stargazers_count: 0, forks_count: 0, open_issues_count: 0, language: null, pushed_at: null }));
+    } else {
+      res.statusCode = 404;
+      res.end('{}');
+    }
+  });
+  await new Promise<void>((r) => server.listen((Number(process.env.E2E_PORT) || 5199) - 1001, '127.0.0.1', () => r()));
+  try {
+    const synced = await listed.api.post(`/api/projects/${listed.projectId}/github/sync`);
+    expect(synced.status()).toBe(200);
+    const after = (await synced.json()).project;
+    expect(after.tasks.find((t: { id: string }) => t.id === card.id).column).toBe('done');
+    expect(after.activity[0].text).toContain(`finished C-${card.number}`);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('a calendar link serves the deadlines until it is turned off', async ({ browser, request }) => {
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  page.on('dialog', (d) => void d.accept());
+  await page.goto('/profile?section=notifications');
+  await page.getByRole('button', { name: 'Make a calendar link' }).click();
+  const url = (await page.locator('code').filter({ hasText: '/api/calendar/' }).innerText()).trim();
+  const feed = await request.get(url);
+  expect(feed.status()).toBe(200);
+  expect(feed.headers()['content-type']).toContain('text/calendar');
+  const body = await feed.text();
+  expect(body).toContain('BEGIN:VCALENDAR');
+  expect(body).toContain('REFRESH-INTERVAL');
+  expect(body).toContain(viewer.hackathons[0].title.slice(0, 20));
+  await expect(page.getByRole('link', { name: 'Add to Google Calendar' })).toHaveAttribute('href', /calendar\.google\.com/);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Turn the link off' }).click();
+  await expect(page.getByRole('button', { name: 'Make a calendar link' })).toBeVisible();
+  expect((await request.get(url)).status()).toBe(404);
+  await context.close();
+});
+
+test('suggested tasks come from the problem statement', async ({ browser }) => {
+  const running = viewer.hackathons.find((h) => h.status === 'in_progress')!;
+  const current = (await (await viewer.api.get(`/api/hackathons/${running.id}`)).json()).hackathon;
+  const cleared = await viewer.api.put(`/api/hackathons/${running.id}`, {
+    data: {
+      ...current,
+      tasks: [],
+      domain: 'AI',
+      problemStatement: 'Build an assistant for clinics.\n- Patients must be able to book a visit by voice\n- Doctors see a summary of each visit',
+    },
+  });
+  expect(cleared.status()).toBe(200);
+
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  await page.goto(`/dashboard/hackathons/${running.id}`);
+  await expect(page.getByRole('heading', { name: 'Suggested tasks' })).toBeVisible();
+  await expect(page.getByText('Requirement: Patients must be able to book a visit by voice')).toBeVisible();
+  await expect(page.getByText('Pick the model or API, and check its limits and cost')).toBeVisible();
+  await page.getByRole('button', { name: /^Add \d+ tasks$/ }).click();
+  await expect(page.getByText('Tasks added')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Delete task: Read the rules/ })).toBeVisible();
+  await context.close();
+});
+
+test('a project write-up draft and a team day summary are put together from the data', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  await page.goto(`/projects/${viewer.projectId}`);
+  await page.getByRole('button', { name: 'Write-up' }).click();
+  const text = await page.locator('#writeup').inputValue();
+  expect(text).toMatch(/^# .+/);
+  expect(text).toContain('## What it does');
+  expect(text).toContain('## Team');
+  await page.keyboard.press('Escape');
+
+  const running = viewer.hackathons.find((h) => h.status === 'in_progress')!;
+  await page.goto(`/dashboard/hackathons/${running.id}`);
+  await expect(page.getByRole('heading', { name: 'Day summary' })).toBeVisible();
+  await expect(page.locator('pre').filter({ hasText: 'Demo user:' })).toBeVisible();
+  await context.close();
+});
+
+// --- Copy tasks, judging, idea board, reports -----------------------------------------------------------------
+
+test('tasks can be copied from a past hackathon', async ({ browser }) => {
+  const target = viewer.hackathons.find((h) => h.status === 'not_started') ?? viewer.hackathons[1];
+  const current = (await (await viewer.api.get(`/api/hackathons/${target.id}`)).json()).hackathon;
+  expect((await viewer.api.put(`/api/hackathons/${target.id}`, { data: { ...current, tasks: [] } })).status()).toBe(200);
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  // The list arrives after the tab is opened, as on a slow connection
+  await page.route('**/api/hackathons', async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.goto(`/dashboard/hackathons/${target.id}`);
+  await page.getByRole('tab', { name: 'From a past hackathon' }).click();
+  await expect(page.getByText('Loading your hackathons…')).toBeVisible();
+  await expect(page.getByLabel('Copy from')).toBeVisible();
+  await page.getByRole('button', { name: /^Add \d+ tasks?$/ }).click();
+  await expect(page.getByText('Tasks added')).toBeVisible();
+  const after = (await (await viewer.api.get(`/api/hackathons/${target.id}`)).json()).hackathon;
+  expect(after.tasks.length).toBeGreaterThan(0);
+  expect(after.tasks.every((t: { completed: boolean }) => !t.completed)).toBe(true);
+  await context.close();
+});
+
+test("judges' scores are saved with the lessons learned and add up on the stats page", async ({ browser }) => {
+  const done = viewer.hackathons.find((h) => h.status === 'completed' || h.status === 'submitted')!;
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  await page.goto(`/dashboard/hackathons/${done.id}`);
+  await page.getByRole('button', { name: /^(Write notes|Edit)$/ }).last().click();
+  await page.getByLabel('What the judges said').fill('Great demo, unclear business model');
+  await page.getByRole('button', { name: 'Add a score' }).click();
+  await page.getByLabel('Criterion 1', { exact: true }).fill('Innovation');
+  await page.getByLabel('Score for criterion 1').fill('7');
+  await page.getByLabel('Maximum for criterion 1').fill('10');
+  await page.getByRole('button', { name: 'Save notes' }).click();
+  await expect(page.getByText('7/10')).toBeVisible();
+  await page.goto('/stats');
+  await expect(page.getByRole('heading', { name: 'What judges score you on' })).toBeVisible();
+  await expect(page.getByText('70%')).toBeVisible();
+  await context.close();
+});
+
+test('the idea board takes ideas and votes, and the chosen idea becomes the problem statement', async ({ browser }) => {
+  const target = viewer.hackathons.find((h) => h.status === 'not_started') ?? viewer.hackathons[1];
+  const current = (await (await viewer.api.get(`/api/hackathons/${target.id}`)).json()).hackathon;
+  expect((await viewer.api.put(`/api/hackathons/${target.id}`, { data: { ...current, status: 'not_started' } })).status()).toBe(200);
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  page.on('dialog', (d) => void d.accept());
+  await page.goto(`/dashboard/hackathons/${target.id}`);
+  await expect(page.getByRole('heading', { name: 'Idea board' })).toBeVisible();
+  await page.getByLabel('Your idea').fill('Voice booking for clinics');
+  await page.getByPlaceholder(/Details \(optional\)/).fill('Patients book a visit by talking');
+  await page.getByRole('button', { name: 'Add idea' }).click();
+  const vote = page.getByRole('button', { name: /Voice booking for clinics, 1 vote/ });
+  await expect(vote).toHaveAttribute('aria-pressed', 'true');
+  await vote.click();
+  await expect(page.getByRole('button', { name: /Voice booking for clinics, 0 votes/ })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Build this one' }).click();
+  await expect(page.getByText('Idea chosen')).toBeVisible();
+  await expect(page.locator('#ps-heading').locator('..').locator('..')).toContainText('Patients book a visit by talking');
+  await context.close();
+});
+
+test('a reported Discover listing can be reported once, and the admin page is closed to others', async ({ browser }) => {
+  const mine = listed.hackathons.find((h) => h.status === 'in_progress')!;
+  const listing = await listed.api.post(`/api/events/from-hackathon/${mine.id}`);
+  expect(listing.status()).toBe(200);
+  const { event } = await listing.json();
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  await page.goto('/discover');
+  const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: mine.title }) }).filter({ hasText: 'Report' });
+  await card.getByRole('button', { name: 'Report' }).click();
+  await card.getByRole('button', { name: 'Spam' }).click();
+  await expect(card.getByText('Reported, thanks')).toBeVisible();
+  expect((await viewer.api.post(`/api/events/${event.id}/report`, { data: { reason: 'spam' } })).status()).toBe(404);
+  expect((await viewer.api.get('/api/admin/overview')).status()).toBe(404);
+  await listed.api.delete(`/api/events/${event.id}`);
+  await context.close();
+});
+
+// --- Reminders, leaderboard, money, guide, project pages, chat, offline ----------------------------------------
+
+test('a Discover event can be followed for a reminder, and friends compare on the leaderboard', async ({ browser }) => {
+  const mine = listed.hackathons.find((h) => h.status === 'in_progress')!;
+  // Registration still open, so there is something to be reminded of
+  const details = (await (await listed.api.get(`/api/hackathons/${mine.id}`)).json()).hackathon;
+  const registrationDeadline = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  expect((await listed.api.put(`/api/hackathons/${mine.id}`, { data: { ...details, registrationDeadline } })).status()).toBe(200);
+  const { event } = await (await listed.api.post(`/api/events/from-hackathon/${mine.id}`)).json();
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  await page.goto('/discover');
+  // An earlier test left the viewer a hackathon added from an older listing; this listing is new
+  const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: mine.title }) });
+  await card.getByRole('button', { name: 'Remind me' }).click();
+  await expect(card.getByRole('button', { name: 'Reminder on' })).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(card.getByRole('button', { name: 'Reminder on' })).toBeVisible();
+  await listed.api.delete(`/api/events/${event.id}`);
+  await context.close();
+
+  const own = await browser.newContext({ storageState: listed.storageState });
+  const friends = await own.newPage();
+  await friends.goto('/friends');
+  await friends.getByRole('button', { name: 'Join the leaderboard' }).click();
+  await expect(friends.getByText('None of your friends has joined yet.')).toBeVisible();
+  await expect(friends.getByText('(you)')).toBeVisible();
+  await own.close();
+});
+
+test('expenses are settled between teammates, and a prize pays them back first', async ({ browser }) => {
+  const running = viewer.hackathons.find((h) => h.status === 'in_progress')!;
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  await page.goto(`/dashboard/hackathons/${running.id}`);
+  const panel = page.locator('section[aria-labelledby="money-heading"]');
+  await panel.getByRole('button', { name: 'Add expense' }).click();
+  await panel.getByLabel('What was it for?').fill('Domain name');
+  await panel.getByLabel(/^Amount/).fill('30');
+  await panel.getByRole('button', { name: 'Add expense' }).click();
+  await expect(panel.getByRole('heading', { name: 'To settle up' })).toBeVisible();
+  await expect(panel.getByText('10.00').first()).toBeVisible();
+  await panel.getByRole('button', { name: 'Prize split' }).click();
+  await panel.getByLabel('Prize money').fill('330');
+  await panel.getByRole('button', { name: 'Save split' }).click();
+  await expect(panel.getByText('Nobody owes anybody.')).toBeVisible();
+  // 30 back to whoever paid, then 100 each
+  await expect(panel.getByText('130.00')).toBeVisible();
+  await page.reload();
+  await expect(panel.getByText('130.00')).toBeVisible();
+  await context.close();
+});
+
+test('the getting started guide shows what is left, and stays closed', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: listed.storageState });
+  const page = await context.newPage();
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'Getting started' })).toBeVisible();
+  await expect(page.getByText('Add a hackathon (done)')).toBeVisible();
+  await page.getByRole('link', { name: 'Turn on notifications' }).click();
+  await expect(page).toHaveURL(/section=notifications/);
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: 'Hide the getting started guide' }).click();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'All hackathons' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Getting started' })).toBeHidden();
+  await context.close();
+});
+
+test('a published project page is open to everyone until it is unpublished', async ({ browser }) => {
+  // The sample project expires with its demo account; this one belongs to a regular account now
+  const client = await MongoClient.connect(MONGODB_URI);
+  try {
+    await client.db(process.env.E2E_MONGODB_DB).collection('projects').updateOne({ _id: new ObjectId(listed.projectId) }, { $unset: { expiresAt: '' } });
+  } finally {
+    await client.close();
+  }
+  const own = await browser.newContext({ storageState: listed.storageState });
+  const page = await own.newPage();
+  await page.goto(`/projects/${listed.projectId}`);
+  const title = await page.getByRole('heading', { level: 1 }).innerText();
+  await page.getByRole('button', { name: 'Publish page' }).click();
+  await expect(page.getByRole('button', { name: 'Unpublish' })).toBeVisible();
+
+  const anyone = await browser.newContext();
+  const visitor = await anyone.newPage();
+  await visitor.goto(`/p/${listed.projectId}`);
+  await expect(visitor.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  await expect(visitor.getByRole('heading', { name: 'Team' })).toBeVisible();
+  const body = await (await anyone.request.get(`/api/showcase/${listed.projectId}`)).text();
+  expect(body).not.toMatch(/"tasks"|"notes"|"email"|activity/);
+
+  await visitor.setViewportSize({ width: 320, height: 640 });
+  expect(await visitor.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  await page.getByRole('button', { name: 'Unpublish' }).click();
+  await expect(page.getByRole('button', { name: 'Publish page' })).toBeVisible();
+  await visitor.reload();
+  await expect(visitor.getByRole('heading', { name: 'Project not available' })).toBeVisible();
+  await own.close();
+  await anyone.close();
+});
+
+test('teammates chat: messages, unread counts and edits reach the other person', async ({ browser }) => {
+  const running = viewer.hackathons.find((h) => h.status === 'in_progress')!;
+  // The second account joins the first one's team
+  const client = await MongoClient.connect(MONGODB_URI);
+  try {
+    await client
+      .db(process.env.E2E_MONGODB_DB)
+      .collection('hackathons')
+      .updateOne({ _id: new ObjectId(running.id) }, { $addToSet: { memberIds: new ObjectId(listed.userId) } });
+  } finally {
+    await client.close();
+  }
+  const a = await browser.newContext({ storageState: viewer.storageState });
+  const pageA = await a.newPage();
+  await pageA.goto(`/dashboard/hackathons/${running.id}`);
+  await pageA.getByRole('button', { name: 'Chat' }).click();
+  const chatA = pageA.getByRole('dialog');
+  await chatA.getByLabel('Message', { exact: true }).fill(`Demo at noon @${handle}`);
+  await pageA.keyboard.press('Enter');
+  await expect(chatA.getByRole('log')).toContainText('Demo at noon');
+
+  // Unread for the other person until they open it
+  const b = await browser.newContext({ storageState: listed.storageState });
+  const pageB = await b.newPage();
+  await pageB.goto('/dashboard');
+  await expect(pageB.getByRole('listitem').filter({ hasText: 'Shared' }).getByText('1 unread message')).toBeAttached();
+  await pageB.goto(`/dashboard/hackathons/${running.id}?chat=1`);
+  const chatB = pageB.getByRole('dialog');
+  await expect(chatB.getByRole('log')).toContainText('Demo at noon');
+  await chatB.getByLabel('Message', { exact: true }).fill('On my way');
+  await pageB.keyboard.press('Enter');
+  await expect(chatA.getByRole('log')).toContainText('On my way');
+  expect((await (await listed.api.get('/api/chat/unread')).json()).rooms).toEqual([]);
+
+  await pageB.setViewportSize({ width: 320, height: 640 });
+  expect(await chatB.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(320);
+
+  // An edit and a deletion show up too
+  await chatB.getByRole('button', { name: 'Edit your message: On my way' }).click({ force: true });
+  await chatB.getByLabel('Message', { exact: true }).fill('There in five');
+  await pageB.keyboard.press('Enter');
+  await expect(chatA.getByRole('log')).toContainText('There in five (edited)');
+  pageA.on('dialog', (d) => void d.accept());
+  await chatA.getByRole('button', { name: /^Delete the message: There in five/ }).click({ force: true });
+  await expect(chatB.getByRole('log')).toContainText('Message deleted');
+  await expect(chatB.getByRole('log')).not.toContainText('There in five');
+  await a.close();
+  await b.close();
+});
+
+test('tasks can be ticked offline and are sent once back online; signing out erases the copy', async ({ browser, playwright, baseURL }) => {
+  const account = await demoAccount(playwright, baseURL!);
+  const running = account.hackathons.find((h) => h.status === 'in_progress')!;
+  const context = await browser.newContext({ storageState: account.storageState });
+  const page = await context.newPage();
+  const read = async () => (await (await account.api.get(`/api/hackathons/${running.id}`)).json()).hackathon.tasks as { id: string; title: string; completed: boolean }[];
+  const open = (await read()).find((t) => !t.completed)!;
+
+  await page.goto('/dashboard');
+  await page.getByRole('link', { name: running.title, exact: true }).last().click();
+  const box = page.getByRole('checkbox', { name: open.title });
+  await expect(box).not.toBeChecked();
+
+  await context.setOffline(true);
+  // The row itself, as people click it: the checkbox is visually hidden
+  await page.locator('label').filter({ has: box }).click();
+  await expect(page.getByText(/1 change waiting to send/)).toBeVisible();
+  // Leaving and coming back offline shows the saved copy, with the tick
+  await page.getByRole('link', { name: 'Hackathons', exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: 'All hackathons' })).toBeVisible();
+  await page.getByRole('link', { name: running.title, exact: true }).last().click();
+  await expect(box).toBeChecked();
+  expect((await read()).find((t) => t.id === open.id)!.completed).toBe(false);
+
+  await context.setOffline(false);
+  await expect.poll(async () => (await read()).find((t) => t.id === open.id)!.completed).toBe(true);
+  await expect(box).toBeChecked();
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/login/);
+  const left = await page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const req = indexedDB.open('hackcrew-offline');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const count = req.result.transaction('answers').objectStore('answers').count();
+          count.onsuccess = () => resolve(count.result);
+        };
+      })
+  );
+  expect(left).toBe(0);
+  await account.api.dispose();
   await context.close();
 });

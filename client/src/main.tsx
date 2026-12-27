@@ -1,11 +1,13 @@
 import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
+import { startMonitoring } from '@/lib/monitoring';
 import { createBrowserRouter, redirect } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { api, ApiError, safeNextPath } from '@/lib/api';
 import { AppLoading } from '@/components/Loading';
 import { RootLayout, RouteError } from '@/components/RootLayout';
 import { initPwa, isNativeApp } from '@/lib/pwa';
+import { saveAppCode, startOfflineSync } from '@/lib/offline';
 import './index.css';
 
 initPwa();
@@ -72,6 +74,7 @@ const router = createBrowserRouter([
       { path: '/stats', lazy: page(() => import('@/pages/StatsPage')), loader: requireAuth },
       { path: '/friends', lazy: page(() => import('@/pages/FriendsPage')), loader: requireAuth },
       { path: '/discover', lazy: page(() => import('@/pages/DiscoverPage')), loader: requireAuth },
+      { path: '/admin', lazy: page(() => import('@/pages/AdminPage')), loader: requireAuth },
       // Reached from emails, so they work whether or not the person is signed in
       { path: '/verify-email', lazy: page(() => import('@/pages/VerifyEmailPage')) },
       { path: '/forgot-password', lazy: page(() => import('@/pages/ForgotPasswordPage')) },
@@ -80,6 +83,8 @@ const router = createBrowserRouter([
       { path: '/auth-action', lazy: page(() => import('@/pages/AuthActionPage')) },
       { path: '/invite/:token', lazy: page(() => import('@/pages/InvitePage')) },
       // Public profiles can be read by anyone with the link
+      // A finished project's own page, the same way
+      { path: '/p/:id', lazy: page(() => import('@/pages/PublicProjectPage')) },
       { path: '/u/:handle', lazy: page(() => import('@/pages/PublicProfilePage')) },
       { path: '*', lazy: page(() => import('@/pages/NotFoundPage')) },
     ],
@@ -95,6 +100,22 @@ navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ type?: s
 
 // Android app only: back button, links, status bar and Google or GitHub sign-in (never downloaded on the website)
 if (isNativeApp()) import('@/lib/native').then((m) => m.initNative(router));
+
+void startMonitoring();
+startOfflineSync();
+// The pages that work offline, downloaded once a signed-in page has had time to settle
+setTimeout(() => {
+  if (!api.cached.me()) return;
+  void saveAppCode(() =>
+    Promise.all([
+      import('@/pages/DashboardPage'),
+      import('@/pages/HackathonPage'),
+      import('@/pages/TasksPage'),
+      import('@/pages/ProjectsPage'),
+      import('@/pages/ProjectPage'),
+    ])
+  );
+}, 5000);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

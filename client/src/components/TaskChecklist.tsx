@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from '@/lib/api';
+import { CommentThread } from './CommentThread';
+import { Attachments } from './Attachments';
 import { TaskView, OperativeView } from '@/lib/types';
-import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import { getInitials, toDateTimeLocal } from '@/lib/utils';
 
 export interface TaskDraft {
@@ -17,6 +20,9 @@ interface TaskChecklistProps {
   onAddTask: (draft: TaskDraft) => void;
   onUpdateTask: (taskId: string, changes: Pick<TaskDraft, 'assigneeId' | 'dueDate'>) => void;
   onDeleteTask: (taskId: string) => void;
+  // The hackathon, for comments on its tasks; a task whose comments start open (from a notification)
+  hackathonId?: string;
+  openCommentsFor?: string | null;
 }
 
 const WEIGHT_LABEL: Record<number, string> = { 1: 'Small', 2: 'Medium', 3: 'Large' };
@@ -77,8 +83,24 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
   onAddTask,
   onUpdateTask,
   onDeleteTask,
+  hackathonId,
+  openCommentsFor = null,
 }) => {
   const [newTitle, setNewTitle] = useState('');
+  // Comment counts per task, and the task whose thread is open
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [commentsFor, setCommentsFor] = useState<string | null>(openCommentsFor);
+  useEffect(() => {
+    if (!hackathonId) return;
+    let live = true;
+    api
+      .commentCounts('hackathon', hackathonId)
+      .then((c) => live && setCounts(c))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [hackathonId]);
   const [newWeight, setNewWeight] = useState(1);
   const [newAssignee, setNewAssignee] = useState('');
   const [newDue, setNewDue] = useState('');
@@ -172,6 +194,19 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
                   >
                     {assignee ? getInitials(assignee.name) : '?'}
                   </span>
+                  {hackathonId && (
+                    <button
+                      onClick={() => setCommentsFor(commentsFor === task.id ? null : task.id)}
+                      className={`icon-btn w-auto h-8 px-2 gap-1 text-xs ${
+                        counts[task.id] ? '' : 'sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                      }`}
+                      aria-label={`Comments on ${task.title}${counts[task.id] ? `, ${counts[task.id]}` : ''}`}
+                      aria-expanded={commentsFor === task.id}
+                    >
+                      <MessageSquare className="w-4 h-4" />
+                      {counts[task.id] ? <span className="tabular-nums">{counts[task.id]}</span> : null}
+                    </button>
+                  )}
                   <button
                     onClick={() => (editingId === task.id ? setEditingId(null) : startEdit(task))}
                     className="icon-btn w-8 h-8 sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
@@ -188,6 +223,19 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
+
+                {hackathonId && commentsFor === task.id && (
+                  <div className="mt-3 ml-8 space-y-3">
+                    <Attachments kind="hackathon" parentId={hackathonId} itemId={task.id} />
+                    <CommentThread
+                      kind="hackathon"
+                      parentId={hackathonId}
+                      itemId={task.id}
+                      people={operatives.filter((o) => o.userId).map((o) => ({ name: o.name, username: o.username }))}
+                      onCount={(n) => setCounts((c) => ({ ...c, [task.id]: n }))}
+                    />
+                  </div>
+                )}
 
                 {editingId === task.id && (
                   <form onSubmit={saveEdit} className="mt-3 ml-8 flex flex-wrap items-end gap-2">

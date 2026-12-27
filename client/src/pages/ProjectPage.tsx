@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, LogOut, Pencil, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, FileText, LogOut, Pencil, Trash2, Users } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { ToastContainer } from '@/components/ToastContainer';
 import { ProjectBoard } from '@/components/project/ProjectBoard';
 import { TaskEditor } from '@/components/project/TaskEditor';
+import { TeamChat } from '@/components/TeamChat';
+import { ShowcasePanel } from '@/components/project/ShowcasePanel';
+import { WriteUpDraft } from '@/components/project/WriteUpDraft';
 import { MilestonesPanel } from '@/components/project/MilestonesPanel';
 import { ProjectTeamPanel } from '@/components/project/ProjectTeamPanel';
 import { ActivityPanel } from '@/components/project/ActivityPanel';
@@ -55,7 +58,9 @@ export default function ProjectPage() {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState(false);
-  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const [writingUp, setWritingUp] = useState(false);
+  // A card opened from a comment notification starts open
+  const [openTaskId, setOpenTaskId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('comments'));
   const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   // Captured once per mount so renders stay pure
@@ -107,7 +112,7 @@ export default function ProjectPage() {
   // Also when the same repository was picked again, which clears the copy
   const githubUnread = githubRepo !== null && githubSyncedAt === null;
   useEffect(() => {
-    if (!githubRepo) return;
+    if (!githubRepo || navigator.onLine === false) return;
     if (githubSyncedAt && Date.now() - Date.parse(githubSyncedAt) < 5 * 60 * 1000) return;
     // Deferred so the first paint is not held up by the request
     const timer = setTimeout(syncGitHub, 0);
@@ -115,6 +120,14 @@ export default function ProjectPage() {
     // Only when the repository changes, not after every sync
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [githubRepo, githubUnread]);
+
+  // Moves made offline were just sent: carry on from the server's copy
+  useEffect(() => {
+    if (!projectId) return;
+    const refresh = () => void api.getProject(projectId).then(setProject).catch(() => undefined);
+    window.addEventListener('offline-synced', refresh);
+    return () => window.removeEventListener('offline-synced', refresh);
+  }, [projectId]);
 
   /** Runs a change on the server and shows the project it sends back. A failure keeps the previous copy */
   const run = async (action: () => Promise<ProjectView>, failTitle: string, success?: [string, string]) => {
@@ -186,9 +199,9 @@ export default function ProjectPage() {
     // Move the card straight away; the server's copy replaces it
     setProject({ ...project, tasks: project.tasks.map((t) => (t.id === taskId ? { ...t, column } : t)) });
     api
-      .updateProjectTask(id, taskId, { column })
+      .moveProjectTask(id, taskId, column)
       .then((p) => {
-        setProject(p);
+        if (p) setProject(p);
         announceChange();
       })
       .catch((err) => {
@@ -274,6 +287,11 @@ export default function ProjectPage() {
             <button onClick={() => setEditing(true)} className="btn btn-secondary">
               <Pencil className="w-4 h-4" />
               Edit
+            </button>
+            <TeamChat kind="project" id={id} title={project.title} people={project.members} canModerate={isOwner} />
+            <button onClick={() => setWritingUp(true)} className="btn btn-secondary">
+              <FileText className="w-4 h-4" />
+              Write-up
             </button>
             {isOwner ? (
               <button onClick={handleDelete} className="btn btn-danger" aria-label="Delete project">
@@ -400,6 +418,7 @@ export default function ProjectPage() {
               onWithdraw={(userId) => run(() => api.withdrawProjectInvite(id, userId), 'Could not withdraw the invitation')}
               onRemove={handleRemove}
             />
+            {isOwner && <ShowcasePanel projectId={id} isDemo={Boolean(me?.isDemo)} onToast={addToast} />}
           </aside>
         </div>
       </main>
@@ -416,6 +435,7 @@ export default function ProjectPage() {
           onDelete={() => run(() => api.deleteProjectTask(id, openTask.id), 'Could not delete the card')}
         />
       )}
+      {writingUp && <WriteUpDraft project={project} onClose={() => setWritingUp(false)} onToast={addToast} />}
       {editing && (
         <ProjectFormModal
           project={detailsOf(project)}

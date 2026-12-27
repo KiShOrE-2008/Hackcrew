@@ -50,7 +50,8 @@ async function joinTeam(invite: InviteDoc, hackathon: HackathonDoc, user: UserDo
       { arrayFilters: [{ 'op.id': invite.operativeId }] }
     );
   }
-  await invites.deleteOne({ _id: invite._id });
+  // Someone already on the team opening the link (the lead checking it, say) leaves it for the person it was sent to
+  if (!alreadyIn || invite.inviteeUserId?.equals(user._id)) await invites.deleteOne({ _id: invite._id });
   if (!alreadyIn) {
     // Everyone already on the team hears that someone joined
     await notify([hackathon.ownerId, ...hackathon.memberIds].filter((id) => !id.equals(user._id)), {

@@ -5,6 +5,7 @@
  * again; never the team, problem statement or tasks. Listings drop off the page once their deadline has passed.
  */
 import { Router } from 'express';
+import { z } from 'zod';
 import { ObjectId } from 'mongodb';
 import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
@@ -17,6 +18,8 @@ eventsRouter.use(requireUser('Sign in to discover hackathons.'));
 
 const NOT_FOUND = 'This listing was removed or has ended.';
 const MAX_LISTED = 100;
+// A listing this many people reported stays hidden from everyone but its lister until an admin looks at it
+export const HIDE_AFTER_REPORTS = 3;
 // Against one person filling the page: a few listings an hour from one network
 const LISTINGS_IP = { name: 'event-listings', max: 10, windowMs: 60 * 60 * 1000 };
 
@@ -33,6 +36,8 @@ function toView(e: EventDoc, viewer: ObjectId, added: Map<string, string>): Disc
     finalPresentationDate: e.finalPresentationDate,
     added: e.addedBy.length,
     mine: e.listedBy.equals(viewer),
+    reported: (e.reports ?? []).some((r) => r.userId.equals(viewer)),
+    following: (e.followers ?? []).some((f) => f.userId.equals(viewer)),
     addedHackathonId: added.get(e._id.toHexString()) ?? null,
   };
 }
@@ -53,7 +58,13 @@ eventsRouter.get('/', async (req, res) => {
   const pattern = q && new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
   const { events } = await collections();
   const docs = await events
-    .find({ submissionDeadline: { $gt: new Date().toISOString() }, ...(pattern ? { $or: [{ title: pattern }, { domain: pattern }] } : {}) })
+    .find({
+      submissionDeadline: { $gt: new Date().toISOString() },
+      $and: [
+        { $or: [{ [`reports.${HIDE_AFTER_REPORTS - 1}`]: { $exists: false } }, { listedBy: viewer }] },
+        ...(pattern ? [{ $or: [{ title: pattern }, { domain: pattern }] }] : []),
+      ],
+    })
     .sort({ submissionDeadline: 1 })
     .limit(MAX_LISTED)
     .toArray();
@@ -133,6 +144,50 @@ eventsRouter.post('/from-hackathon/:id', limitByIp(LISTINGS_IP, 'Too many listin
   res.json({ event: toView(event!, viewer, await addedByViewer(viewer)) });
 });
 
+// Ask for a reminder before registration closes, without adding the hackathon; { on: false } stops it
+eventsRouter.put('/:id/follow', async (req, res) => {
+  const viewer = currentUserId(res);
+  const parsed = z.object({ on: z.boolean() }).safeParse(req.body);
+  if (!parsed.success || !ObjectId.isValid(req.params.id)) {
+    res.status(400).json({ error: 'Could not change the reminder.' });
+    return;
+  }
+  const { events } = await collections();
+  const _id = new ObjectId(req.params.id);
+  if (!(await events.findOne({ _id, submissionDeadline: { $gt: new Date().toISOString() } }, { projection: { _id: 1 } }))) {
+    res.status(404).json({ error: NOT_FOUND });
+    return;
+  }
+  if (parsed.data.on) {
+    await events.updateOne({ _id, 'followers.userId': { $ne: viewer } }, { $push: { followers: { userId: viewer, sent: [] } } });
+  } else {
+    await events.updateOne({ _id }, { $pull: { followers: { userId: viewer } } });
+  }
+  res.json({ following: parsed.data.on });
+});
+
+const reportSchema = z.object({ reason: z.enum(['spam', 'wrong', 'other']).default('other') });
+
+// Report a listing as spam or wrong; each person once
+eventsRouter.post('/:id/report', async (req, res) => {
+  const viewer = currentUserId(res);
+  const parsed = reportSchema.safeParse(req.body ?? {});
+  if (!parsed.success || !ObjectId.isValid(req.params.id)) {
+    res.status(400).json({ error: 'Could not send the report.' });
+    return;
+  }
+  const { events } = await collections();
+  const done = await events.updateOne(
+    { _id: new ObjectId(req.params.id), listedBy: { $ne: viewer }, 'reports.userId': { $ne: viewer } },
+    { $push: { reports: { userId: viewer, reason: parsed.data.reason, at: new Date() } } }
+  );
+  if (!done.matchedCount) {
+    res.status(404).json({ error: 'You already reported this listing, or it is yours.' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
 // Take your listing off the Discover page; hackathons people already added stay theirs
 eventsRouter.delete('/:id', async (req, res) => {
   const viewer = currentUserId(res);
@@ -204,7 +259,7 @@ eventsRouter.post('/:id/add', async (req, res) => {
         tasks: [],
         submission: { repoUrl: '', demoVideoUrl: '', deckUrl: '', projectUrl: '' },
         result: { outcome: 'pending', placement: '', prize: '', notes: '' },
-        retro: { wentWell: '', change: '' },
+        retro: { wentWell: '', change: '', judgeNotes: '', scores: [] },
         reminders: { enabled: true, daysBefore: [7, 3, 1] },
         fromEventId: event._id.toHexString(),
       },

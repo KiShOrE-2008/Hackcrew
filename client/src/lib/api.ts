@@ -1,10 +1,17 @@
+import { countQueued, eraseCount, eraseOffline, eraseSaved, isKept, ME_URL, patchMyTasks, queueChange, readSaved, save, saveChanged, sendQueued } from './offline';
 import {
   AppNotification,
+  AttachmentView,
+  BoardColumn,
+  ChatMessage,
+  CommentView,
   DiscoverEvent,
   FriendsOverview,
   GitHubAccess,
   GitHubRepoChoice,
+  HackathonMoney,
   HackathonView,
+  LeaderboardRow,
   Milestone,
   MyProjectTask,
   MyTask,
@@ -16,6 +23,8 @@ import {
   ProjectView,
   ProfileSettings,
   PublicProfile,
+  PublicProject,
+  ShowcaseSettings,
   TeamActivity,
   TeammateCandidate,
   TeamInvite,
@@ -32,6 +41,8 @@ export interface CurrentUser {
   hasGithub: boolean;
   emailVerified: boolean;
   isDemo: boolean;
+  // May open the admin page
+  isAdmin?: boolean;
   expiresAt: string | null;
   createdAt: string;
 }
@@ -83,14 +94,24 @@ const timeZone = () => {
   }
 };
 
-async function request<T>(url: string, init?: RequestInit & { background?: boolean }): Promise<T> {
-  const { background, ...options } = init ?? {};
+interface RequestOptions extends RequestInit {
+  // Does not show the loading bar
+  background?: boolean;
+  // Chat traffic: neither remembered nor a reason to forget the pages' remembered answers
+  live?: boolean;
+}
+
+async function request<T>(url: string, init?: RequestOptions): Promise<T> {
+  const { background, live, ...options } = init ?? {};
   const isRead = (options.method ?? 'GET').toUpperCase() === 'GET';
-  if (!isRead) {
+  if (!isRead && !live) {
     changes++;
     recent.clear();
   }
+  // Changes made offline go first, so this read already includes them
+  if (isRead && isKept(url) && navigator.onLine !== false && (await countQueued())) await sendQueued();
   const changesAtStart = changes;
+  const erasedAtStart = eraseCount();
   if (!background) {
     inFlight++;
     announceActivity();
@@ -102,6 +123,12 @@ async function request<T>(url: string, init?: RequestInit & { background?: boole
       headers: { 'Content-Type': 'application/json', 'X-Time-Zone': timeZone(), ...options.headers },
     });
   } catch {
+    // Without a connection, the copy kept on this device
+    const saved = isRead && isKept(url) ? await readSaved(url) : undefined;
+    if (saved) {
+      window.dispatchEvent(new CustomEvent('offline-copy', { detail: saved.savedAt }));
+      return saved.body as T;
+    }
     throw new ApiError(
       navigator.onLine === false
         ? 'You are offline. Check your internet connection and try again.'
@@ -115,12 +142,15 @@ async function request<T>(url: string, init?: RequestInit & { background?: boole
     }
   }
   const body = await res.json().catch(() => ({}));
-  if (!isRead) {
+  if (!isRead && !live) {
     // A change that finished also makes reads started during it out of date
     changes++;
     recent.clear();
   }
-  if (res.status === 401) recent.clear();
+  if (res.status === 401) {
+    recent.clear();
+    void eraseSaved();
+  }
   if (!res.ok) {
     // An expired session sends the user back to sign in, then returns them to this page
     if (res.status === 401 && typeof window !== 'undefined' && !url.startsWith('/api/auth/')) {
@@ -129,8 +159,47 @@ async function request<T>(url: string, init?: RequestInit & { background?: boole
     }
     throw new ApiError(body.error || `Request failed (${res.status})`, res.status, body);
   }
-  if (isRead && changes === changesAtStart) recent.set(url, body);
+  if (isRead && !live && changes === changesAtStart) recent.set(url, body);
+  if (erasedAtStart !== eraseCount()) return body as T;
+  if (isRead && isKept(url)) {
+    // Changes still waiting to be sent are not in this answer; the copy on this device has them
+    if (url !== ME_URL && (await countQueued())) return ((await readSaved(url))?.body ?? body) as T;
+    // Nor is a change that started after this was asked for
+    if (changes === changesAtStart) void save(url, body);
+  } else if (body.hackathon?.id && url.startsWith('/api/hackathons/')) void saveChanged('hackathon', body.hackathon);
+  else if (body.project?.id && url.startsWith('/api/projects/')) void saveChanged('project', body.project);
   return body as T;
+}
+
+/**
+ * A change that also works offline: when the server cannot be reached it waits in the queue, and the copy on this
+ * device is changed in the meantime. Null when there is no copy here to change
+ */
+async function orLater<T extends { id: string }>(
+  kind: 'hackathon' | 'project',
+  id: string,
+  taskUrl: string,
+  body: object,
+  send: () => Promise<T>,
+  apply: (item: T) => T
+): Promise<T | null> {
+  try {
+    return await send();
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === NETWORK_ERROR)) throw err;
+    // The copy first: once the change shows as waiting, reopening the page must already show it
+    const own = (await readSaved(`/api/${kind}s/${id}`))?.body as Record<string, T> | undefined;
+    const item = own?.[kind];
+    const changed = item ? apply(item) : null;
+    if (changed) await saveChanged(kind, changed);
+    try {
+      await queueChange(taskUrl, body);
+    } catch {
+      if (item) await saveChanged(kind, item);
+      throw err;
+    }
+    return changed;
+  }
 }
 
 /** The fields the server accepts; it assigns id, code and role itself */
@@ -168,7 +237,28 @@ export interface PushConfig {
   telegram: boolean;
 }
 
-export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines' | 'activity';
+export interface AdminOverview {
+  accounts: number;
+  demoAccounts: number;
+  hackathons: number;
+  projects: number;
+  listings: number;
+  signups: { day: string; count: number }[];
+}
+
+export interface AdminReport {
+  id: string;
+  title: string;
+  websiteLink: string;
+  submissionDeadline: string;
+  listedBy: string;
+  listedByEmail: string;
+  reports: number;
+  reasons: string[];
+  lastReportedAt: string | null;
+}
+
+export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines' | 'activity' | 'chat';
 
 export interface PushSettings {
   prefs: Record<PushTopic, boolean>;
@@ -201,7 +291,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ name, email, password, ...(username ? { username } : {}) }),
     }),
-  logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
+  logout: async () => {
+    // Off this device first, even if the server cannot be reached
+    await eraseOffline();
+    return request<{ ok: true }>('/api/auth/logout', { method: 'POST' });
+  },
   updateProfile: (changes: { name?: string; username?: string }) =>
     request<{ user: CurrentUser }>('/api/auth/me', { method: 'PATCH', body: JSON.stringify(changes) }).then(
       (r) => r.user
@@ -213,9 +307,16 @@ export const api = {
     }).then((r) => r.user),
   disconnectProvider: (provider: 'google' | 'github') =>
     request<{ user: CurrentUser }>(`/api/auth/${provider}`, { method: 'DELETE' }).then((r) => r.user),
-  logoutAll: () => request<{ ok: true }>('/api/auth/logout-all', { method: 'POST' }),
-  deleteAccount: (confirmEmail: string, password?: string) =>
-    request<{ ok: true }>('/api/auth/me', { method: 'DELETE', body: JSON.stringify({ confirmEmail, password }) }),
+  logoutAll: async () => {
+    const done = await request<{ ok: true }>('/api/auth/logout-all', { method: 'POST' });
+    await eraseOffline();
+    return done;
+  },
+  deleteAccount: async (confirmEmail: string, password?: string) => {
+    const done = await request<{ ok: true }>('/api/auth/me', { method: 'DELETE', body: JSON.stringify({ confirmEmail, password }) });
+    await eraseOffline();
+    return done;
+  },
   resendVerification: () => request<{ ok: true }>('/api/auth/resend-verification', { method: 'POST' }),
   verifyEmail: (token: string) =>
     request<{ ok: true }>('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) }),
@@ -241,6 +342,43 @@ export const api = {
     request<{ hackathons: HackathonView[] }>('/api/hackathons').then((r) => r.hackathons),
   getHackathon: (id: string) =>
     request<{ hackathon: HackathonView }>(`/api/hackathons/${encodeURIComponent(id)}`).then((r) => r.hackathon),
+  calendarFeed: () => request<{ active: boolean }>('/api/calendar/feed'),
+  createCalendarFeed: () => request<{ url: string }>('/api/calendar/feed', { method: 'POST' }).then((r) => r.url),
+  deleteCalendarFeed: () => request<{ ok: true }>('/api/calendar/feed', { method: 'DELETE' }),
+  fileConfig: () => request<{ enabled: boolean; maxBytes: number }>('/api/files/config', { background: true }),
+  files: (kind: 'hackathon' | 'project', id: string, itemId: string) =>
+    request<{ files: AttachmentView[]; enabled: boolean }>(
+      `/api/files/list/${kind}/${encodeURIComponent(id)}/${encodeURIComponent(itemId)}`
+    ),
+  recordFile: (file: { kind: 'hackathon' | 'project'; id: string; itemId: string; url: string; pathname: string; name: string }) =>
+    request<{ file: AttachmentView }>('/api/files', { method: 'POST', body: JSON.stringify(file) }).then((r) => r.file),
+  deleteFile: (fileId: string) => request<{ ok: true }>(`/api/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' }),
+  fileUrl: (fileId: string) => `/api/files/download/${encodeURIComponent(fileId)}`,
+  commentCounts: (kind: 'hackathon' | 'project', id: string) =>
+    request<{ counts: Record<string, number> }>(`/api/comments/${kind}/${encodeURIComponent(id)}/counts`, { background: true }).then(
+      (r) => r.counts
+    ),
+  comments: (kind: 'hackathon' | 'project', id: string, itemId: string) =>
+    request<{ comments: CommentView[] }>(`/api/comments/${kind}/${encodeURIComponent(id)}/${encodeURIComponent(itemId)}`).then(
+      (r) => r.comments
+    ),
+  addComment: (kind: 'hackathon' | 'project', id: string, itemId: string, text: string) =>
+    request<{ comment: CommentView }>(`/api/comments/${kind}/${encodeURIComponent(id)}/${encodeURIComponent(itemId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }).then((r) => r.comment),
+  deleteComment: (commentId: string) => request<{ ok: true }>(`/api/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' }),
+  followEvent: (eventId: string, on: boolean) =>
+    request<{ following: boolean }>(`/api/events/${encodeURIComponent(eventId)}/follow`, send('PUT', { on })),
+  leaderboard: () => request<{ joined: boolean; rows: LeaderboardRow[] }>('/api/friends/leaderboard'),
+  joinLeaderboard: (joined: boolean) => request<{ joined: boolean }>('/api/friends/leaderboard', send('PUT', { joined })),
+  reportEvent: (eventId: string, reason: 'spam' | 'wrong' | 'other') =>
+    request<{ ok: true }>(`/api/events/${encodeURIComponent(eventId)}/report`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  adminOverview: () => request<AdminOverview>('/api/admin/overview'),
+  adminReports: () => request<{ reports: AdminReport[] }>('/api/admin/reports').then((r) => r.reports),
+  adminClearReports: (eventId: string) =>
+    request<{ ok: true }>(`/api/admin/events/${encodeURIComponent(eventId)}/clear`, { method: 'POST' }),
+  adminRemoveEvent: (eventId: string) => request<{ ok: true }>(`/api/admin/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' }),
   discoverEvents: (q: string) =>
     request<{ events: DiscoverEvent[] }>(`/api/events?q=${encodeURIComponent(q)}`).then((r) => r.events),
   listHackathon: (hackathonId: string) =>
@@ -252,6 +390,55 @@ export const api = {
     request<{ hackathon: HackathonView }>(`/api/events/${encodeURIComponent(eventId)}/add`, { method: 'POST' }).then(
       (r) => r.hackathon
     ),
+  addExpense: (id: string, expense: { title: string; amount: number; paidBy: string; splitAmong: string[]; currency: string }) =>
+    request<{ money: HackathonMoney }>(hackathonUrl(id, '/expenses'), send('POST', expense)).then((r) => r.money),
+  removeExpense: (id: string, expenseId: string) =>
+    request<{ money: HackathonMoney }>(hackathonUrl(id, `/expenses/${encodeURIComponent(expenseId)}`), send('DELETE')).then((r) => r.money),
+  saveMoney: (id: string, settings: Pick<HackathonMoney, 'currency' | 'prize'>) =>
+    request<{ money: HackathonMoney }>(hackathonUrl(id, '/money'), send('PUT', settings)).then((r) => r.money),
+  chat: (kind: 'hackathon' | 'project', id: string, query: { since?: string; before?: string; here?: boolean }) => {
+    const q = new URLSearchParams({
+      ...(query.since ? { since: query.since } : {}),
+      ...(query.before ? { before: query.before } : {}),
+      ...(query.here ? { here: '1' } : {}),
+    });
+    return request<{ messages: ChatMessage[]; next: string; more: boolean }>(`/api/chat/${kind}/${encodeURIComponent(id)}?${q}`, {
+      background: true,
+      live: true,
+    });
+  },
+  chatUnread: () =>
+    request<{ rooms: { id: string; kind: 'hackathon' | 'project'; count: number }[] }>('/api/chat/unread', { background: true, live: true }).then(
+      (r) => r.rooms
+    ),
+  sendChat: (kind: 'hackathon' | 'project', id: string, text: string) =>
+    request<{ message: ChatMessage }>(`/api/chat/${kind}/${encodeURIComponent(id)}`, { ...send('POST', { text }), live: true }).then(
+      (r) => r.message
+    ),
+  editChat: (kind: 'hackathon' | 'project', id: string, messageId: string, text: string) =>
+    request<{ message: ChatMessage }>(`/api/chat/${kind}/${encodeURIComponent(id)}/${messageId}`, { ...send('PATCH', { text }), live: true }).then(
+      (r) => r.message
+    ),
+  deleteChat: (kind: 'hackathon' | 'project', id: string, messageId: string) =>
+    request<{ message: ChatMessage }>(`/api/chat/${kind}/${encodeURIComponent(id)}/${messageId}`, { ...send('DELETE'), live: true }).then(
+      (r) => r.message
+    ),
+  addIdea: (id: string, idea: { title: string; description: string }) =>
+    request<{ hackathon: HackathonView }>(`/api/hackathons/${encodeURIComponent(id)}/ideas`, { method: 'POST', body: JSON.stringify(idea) }).then(
+      (r) => r.hackathon
+    ),
+  voteIdea: (id: string, ideaId: string) =>
+    request<{ hackathon: HackathonView }>(`/api/hackathons/${encodeURIComponent(id)}/ideas/${encodeURIComponent(ideaId)}/vote`, {
+      method: 'POST',
+    }).then((r) => r.hackathon),
+  removeIdea: (id: string, ideaId: string) =>
+    request<{ hackathon: HackathonView }>(`/api/hackathons/${encodeURIComponent(id)}/ideas/${encodeURIComponent(ideaId)}`, {
+      method: 'DELETE',
+    }).then((r) => r.hackathon),
+  chooseIdea: (id: string, ideaId: string) =>
+    request<{ hackathon: HackathonView }>(`/api/hackathons/${encodeURIComponent(id)}/ideas/${encodeURIComponent(ideaId)}/choose`, {
+      method: 'POST',
+    }).then((r) => r.hackathon),
   getTeamActivity: (id: string) =>
     request<{ activity: TeamActivity[] }>(`/api/hackathons/${encodeURIComponent(id)}/activity`).then((r) => r.activity),
   createHackathon: (h: HackathonView) =>
@@ -275,10 +462,23 @@ export const api = {
     }).then((r) => r.hackathon),
   deleteHackathon: (id: string) => request<{ ok: true }>(hackathonUrl(id), { method: 'DELETE' }),
   setTaskDone: (id: string, taskId: string, completed: boolean) =>
-    request<{ hackathon: HackathonView }>(hackathonUrl(id, `/tasks/${encodeURIComponent(taskId)}`), {
-      method: 'PATCH',
-      body: JSON.stringify({ completed }),
-    }).then((r) => r.hackathon),
+    orLater<HackathonView>(
+      'hackathon',
+      id,
+      hackathonUrl(id, `/tasks/${encodeURIComponent(taskId)}`),
+      { completed },
+      () =>
+        request<{ hackathon: HackathonView }>(hackathonUrl(id, `/tasks/${encodeURIComponent(taskId)}`), send('PATCH', { completed })).then(
+          (r) => r.hackathon
+        ),
+      (h) => {
+        const tasks = h.tasks.map((t) => (t.id === taskId ? { ...t, completed } : t));
+        const total = tasks.reduce((n, t) => n + t.weight, 0);
+        const done = tasks.filter((t) => t.completed).reduce((n, t) => n + t.weight, 0);
+        void patchMyTasks('hackathon', taskId, { completed });
+        return { ...h, tasks, completion: total ? Math.round((done / total) * 100) : 0 };
+      }
+    ),
   inviteTeammate: (id: string, email: string, role: string) =>
     request<{ hackathon: HackathonView; emailed: boolean }>(hackathonUrl(id, '/team'), {
       method: 'POST',
@@ -330,6 +530,12 @@ export const api = {
     ),
   searchTeammates: (q: string) =>
     request<{ people: TeammateCandidate[] }>(`/api/profile/teammates/search?q=${encodeURIComponent(q)}`).then((r) => r.people),
+  publicProject: (id: string) =>
+    request<{ project: PublicProject }>(`/api/showcase/${encodeURIComponent(id)}`).then((r) => r.project),
+  showcaseImageUrl: (id: string, fileId: string) => `/api/showcase/${encodeURIComponent(id)}/images/${encodeURIComponent(fileId)}`,
+  showcase: (id: string) => request<ShowcaseSettings>(projectUrl(id, '/showcase')),
+  saveShowcase: (id: string, settings: { on: boolean; screenshots: string[] }) =>
+    request<ShowcaseSettings>(projectUrl(id, '/showcase'), send('PUT', settings)),
   publicProfile: (handle: string) =>
     request<{ profile: PublicProfile }>(`/api/profile/${encodeURIComponent(handle)}`).then((r) => r.profile),
 
@@ -378,6 +584,20 @@ export const api = {
   deleteProject: (id: string) => request<{ ok: true }>(projectUrl(id), send('DELETE')),
   addProjectTask: (id: string, task: Partial<TaskFields> & { title: string }) =>
     request<{ project: ProjectView }>(projectUrl(id, '/tasks'), send('POST', task)).then(projectOf),
+  /** Moves a card to another column; works offline */
+  moveProjectTask: (id: string, taskId: string, column: BoardColumn) =>
+    orLater<ProjectView>(
+      'project',
+      id,
+      projectUrl(id, `/tasks/${encodeURIComponent(taskId)}`),
+      { column },
+      () => request<{ project: ProjectView }>(projectUrl(id, `/tasks/${encodeURIComponent(taskId)}`), send('PATCH', { column })).then(projectOf),
+      (p) => {
+        void patchMyTasks('project', taskId, { column });
+        const completedAt = column === 'done' ? new Date().toISOString() : null;
+        return { ...p, tasks: p.tasks.map((t) => (t.id === taskId ? { ...t, column, completedAt } : t)) };
+      }
+    ),
   updateProjectTask: (id: string, taskId: string, changes: Partial<TaskFields>) =>
     request<{ project: ProjectView }>(projectUrl(id, `/tasks/${encodeURIComponent(taskId)}`), send('PATCH', changes)).then(
       projectOf

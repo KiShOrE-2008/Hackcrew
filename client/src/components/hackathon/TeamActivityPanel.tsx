@@ -2,6 +2,8 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { HackathonView, TeamActivity } from '@/lib/types';
 import { api } from '@/lib/api';
 import { buildTeamHeatmap, heatLevel, type TeamCell } from '@/lib/heatmap';
+import { teamDaySummary } from '@/lib/teamSummary';
+import { Copy } from 'lucide-react';
 
 const LEVEL_CLASS = ['bg-heat-0', 'bg-heat-1', 'bg-heat-2', 'bg-heat-3', 'bg-heat-4'];
 const CELL = 14;
@@ -88,6 +90,15 @@ export const TeamActivityPanel: React.FC<Props> = ({ hackathon }) => {
     }
     return [...byPerson.values()].sort((a, b) => b.open - a.open);
   }, [hackathon.tasks, hackathon.operatives, today]);
+
+  // The day summary: today or yesterday
+  const [summaryDay, setSummaryDay] = useState<0 | 1>(0);
+  const [copied, setCopied] = useState(false);
+  const daySummary = useMemo(() => {
+    const day = new Date(today);
+    day.setDate(day.getDate() - summaryDay);
+    return teamDaySummary(hackathon, activity ?? [], day, today);
+  }, [hackathon, activity, today, summaryDay]);
 
   if (!started || rows.length === 0 || dates.length === 0) return null;
 
@@ -240,6 +251,45 @@ export const TeamActivityPanel: React.FC<Props> = ({ hackathon }) => {
               </div>
             </div>
           </div>
+
+          {activity && (
+            <div className="mt-4 rounded-xl border border-rule px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">Day summary</h3>
+                <div className="flex items-center gap-2">
+                  <label className="sr-only" htmlFor="summary-day">
+                    Day
+                  </label>
+                  <select
+                    id="summary-day"
+                    value={summaryDay}
+                    onChange={(e) => setSummaryDay(Number(e.target.value) as 0 | 1)}
+                    className="field tap w-auto py-1 pr-8 text-sm"
+                  >
+                    <option value={0}>Today</option>
+                    <option value={1}>Yesterday</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-secondary text-sm py-1.5"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(daySummary.text);
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2000);
+                      } catch {
+                        /* the text stays selectable below */
+                      }
+                    }}
+                  >
+                    <Copy className="w-4 h-4" />
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+              <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm text-ink-2">{daySummary.text}</pre>
+            </div>
+          )}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-ink-3">
             <p className="min-h-4 text-ink-2" aria-live="polite">

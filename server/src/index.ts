@@ -1,5 +1,8 @@
 import { env } from './env.js';
+import { startMonitoring } from './monitoring.js';
 import { app } from './app.js';
+
+startMonitoring();
 import { describeMongoUri, getDb, isDbUnreachable } from './db.js';
 import { startReminderTimer } from './reminders.js';
 import { backfillUsernames } from './usernames.js';

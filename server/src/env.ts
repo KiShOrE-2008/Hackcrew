@@ -78,6 +78,16 @@ export const env = {
   emailTransport: emailTransport(),
   // Protects POST /api/cron/reminders for hosts that run scheduled jobs
   cronSecret: process.env.CRON_SECRET,
+  // Who can open the admin page: comma-separated emails of verified accounts; nobody without it
+  adminEmails: (process.env.ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
+  // Sentry, for errors from the server and the pages; nothing is reported without it
+  sentryDsn: process.env.SENTRY_DSN?.trim() || undefined,
+  sentryEnvironment: process.env.SENTRY_ENVIRONMENT || process.env.VERCEL_ENV || (isProduction ? 'production' : 'development'),
+  // Vercel Blob, for files on tasks and cards; uploads are off without it
+  blobToken: process.env.BLOB_READ_WRITE_TOKEN?.trim() || undefined,
   // GitHub API for project repositories. A token is optional: it raises the limit from 60 to 5,000 requests an hour
   githubApiUrl: (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''),
   githubToken: process.env.GITHUB_TOKEN,

@@ -19,9 +19,10 @@ import { isDeliverable, sendMail } from '../mailer.js';
 import { hashToken, newRawToken } from '../tokens.js';
 import { areFriends, sendFriendRequest } from './friends.js';
 import { notifyUser } from '../push.js';
-import type { MyTask, TaskView, TeamActivity } from '../../../client/src/lib/types.js';
-import { githubIdsOf } from '../activity.js';
+import type { MyTask, TaskView } from '../../../client/src/lib/types.js';
+import { teamActivityOf } from '../activity.js';
 import { syncListing } from './events.js';
+import { deleteDataOf, deleteItemData } from '../cleanup.js';
 import type { UserDoc } from '../models.js';
 
 export const hackathonsRouter = Router();
@@ -168,11 +169,13 @@ hackathonsRouter.post('/import', async (req, res) => {
     res.status(400).json({ error: `Could not import: ${parsed.error.issues[0].message}` });
     return;
   }
+  const { users, hackathons } = await collections();
+  const user = await users.findOne({ _id: currentUserId(res) }, { projection: { expiresAt: 1 } });
   const docs = toHackathonDocs(
     parsed.data.hackathons.map((h) => ({ ...h, tasks: cleanTasks(h.tasks, h.operatives) })),
-    currentUserId(res)
+    currentUserId(res),
+    user?.expiresAt
   );
-  const { hackathons } = await collections();
   await hackathons.insertMany(docs);
   res.status(201).json({ hackathons: docs.map(viewFor(res)) });
 });
@@ -229,43 +232,118 @@ const MAX_TEAM_ACTIVITY = 5000;
  */
 hackathonsRouter.get('/:id/activity', async (req, res) => {
   const filter = accessibleById(req.params.id, res);
-  const { hackathons, projects, users } = await collections();
+  const { hackathons } = await collections();
   const doc = filter && (await hackathons.findOne(filter));
   if (!doc) return notFound(res);
-  const operativeOf = new Map(
-    doc.operatives.flatMap((o) => (o.userId && !o.invitePending ? [[o.userId, o.id] as const] : []))
-  );
-  const events: TeamActivity[] = [];
-  for (const t of doc.tasks ?? []) {
-    const operativeId = t.completed && t.completedAt && t.completedBy ? operativeOf.get(t.completedBy) : undefined;
-    if (operativeId) events.push({ operativeId, at: t.completedAt!, kind: 'task' });
-  }
-
-  const linked = await projects
-    .find({ hackathonId: doc._id, ...accessFilter(currentUserId(res)) }, { projection: { activity: 1, 'github.commitLog': 1 } })
-    .limit(20)
-    .toArray();
-  const accounts = [...operativeOf.keys()].filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
-  const people = accounts.length
-    ? await users.find({ _id: { $in: accounts } }, { projection: { githubId: 1, githubRepos: 1 } }).toArray()
-    : [];
-  const byGitHub = new Map<number, string>();
-  for (const p of people) {
-    const operativeId = operativeOf.get(p._id.toHexString())!;
-    for (const id of githubIdsOf(p)) byGitHub.set(id, operativeId);
-  }
-  for (const p of linked) {
-    for (const a of p.activity ?? []) {
-      const operativeId = operativeOf.get(a.actorId);
-      if (operativeId) events.push({ operativeId, at: a.at, kind: 'update' });
-    }
-    for (const c of p.github?.commitLog ?? []) {
-      const operativeId = byGitHub.get(c.githubId);
-      if (operativeId) events.push({ operativeId, at: c.at, kind: 'commit' });
-    }
-  }
-  events.sort((a, b) => b.at.localeCompare(a.at));
+  const events = await teamActivityOf(doc, currentUserId(res));
   res.json({ activity: events.slice(0, MAX_TEAM_ACTIVITY) });
+});
+
+// --- Idea board ---------------------------------------------------------------------------------------------
+
+const MAX_IDEAS = 50;
+const ideaSchema = z.object({
+  title: z.string().trim().min(3, 'Give the idea a short name.').max(120),
+  description: z.string().trim().max(2000).default(''),
+});
+
+/** Loads the hackathon for an idea-board change, or answers 404 */
+async function forIdeas(req: { params: { id?: string | string[] } }, res: Response) {
+  const filter = accessibleById(String(req.params.id), res);
+  const { hackathons } = await collections();
+  const doc = filter && (await hackathons.findOne(filter));
+  if (!doc) notFound(res);
+  return doc;
+}
+
+// Add an idea; anyone on the team can
+hackathonsRouter.post('/:id/ideas', async (req, res) => {
+  const parsed = ideaSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0].message });
+    return;
+  }
+  const doc = await forIdeas(req, res);
+  if (!doc) return;
+  const me = currentUserId(res);
+  const { users, hackathons } = await collections();
+  const user = await users.findOne({ _id: me }, { projection: { name: 1 } });
+  const idea = {
+    id: `idea-${new ObjectId().toHexString()}`,
+    ...parsed.data,
+    authorId: me.toHexString(),
+    authorName: user?.name ?? 'Someone',
+    votes: [me.toHexString()],
+    createdAt: new Date().toISOString(),
+  };
+  const updated = await hackathons.findOneAndUpdate(
+    { _id: doc._id, [`ideas.${MAX_IDEAS - 1}`]: { $exists: false } },
+    { $push: { ideas: idea }, $set: { updatedAt: new Date() } },
+    { returnDocument: 'after' }
+  );
+  if (!updated) {
+    res.status(400).json({ error: `The board holds up to ${MAX_IDEAS} ideas. Remove some first.` });
+    return;
+  }
+  res.status(201).json({ hackathon: await fullView(updated, me) });
+});
+
+// Vote for an idea, or take your vote back
+hackathonsRouter.post('/:id/ideas/:ideaId/vote', async (req, res) => {
+  const doc = await forIdeas(req, res);
+  if (!doc) return;
+  const me = currentUserId(res).toHexString();
+  const idea = doc.ideas?.find((i) => i.id === req.params.ideaId);
+  if (!idea) return notFound(res);
+  const { hackathons } = await collections();
+  const updated = await hackathons.findOneAndUpdate(
+    { _id: doc._id, 'ideas.id': idea.id },
+    idea.votes.includes(me) ? { $pull: { 'ideas.$.votes': me } } : { $addToSet: { 'ideas.$.votes': me } },
+    { returnDocument: 'after' }
+  );
+  if (!updated) return notFound(res);
+  res.json({ hackathon: await fullView(updated, currentUserId(res)) });
+});
+
+// Remove an idea: its author or the team lead
+hackathonsRouter.delete('/:id/ideas/:ideaId', async (req, res) => {
+  const doc = await forIdeas(req, res);
+  if (!doc) return;
+  const me = currentUserId(res);
+  const idea = doc.ideas?.find((i) => i.id === req.params.ideaId);
+  if (!idea) return notFound(res);
+  if (idea.authorId !== me.toHexString() && !doc.ownerId.equals(me)) {
+    res.status(403).json({ error: 'Only the person who added it or the team lead can remove an idea.' });
+    return;
+  }
+  const { hackathons } = await collections();
+  const updated = await hackathons.findOneAndUpdate(
+    { _id: doc._id },
+    { $pull: { ideas: { id: idea.id } }, ...(doc.chosenIdeaId === idea.id ? { $unset: { chosenIdeaId: '' } } : {}) },
+    { returnDocument: 'after' }
+  );
+  res.json({ hackathon: await fullView(updated!, me) });
+});
+
+// The team lead picks the idea to build: it becomes the problem statement, for the suggested tasks to work from
+hackathonsRouter.post('/:id/ideas/:ideaId/choose', async (req, res) => {
+  const doc = await forIdeas(req, res);
+  if (!doc) return;
+  const me = currentUserId(res);
+  if (!doc.ownerId.equals(me)) {
+    res.status(403).json({ error: `${OWNER_ONLY}` });
+    return;
+  }
+  const idea = doc.ideas?.find((i) => i.id === req.params.ideaId);
+  if (!idea) return notFound(res);
+  const { hackathons } = await collections();
+  const statement = idea.description ? `${idea.title}\n\n${idea.description}` : idea.title;
+  const updated = await hackathons.findOneAndUpdate(
+    { _id: doc._id },
+    { $set: { chosenIdeaId: idea.id, problemStatement: statement.slice(0, 10000), updatedAt: new Date() }, $inc: { version: 1 } },
+    { returnDocument: 'after' }
+  );
+  res.json({ hackathon: await fullView(updated!, me) });
 });
 
 hackathonsRouter.get('/:id/calendar.ics', async (req, res) => {
@@ -321,6 +399,8 @@ hackathonsRouter.put('/:id', async (req, res) => {
     });
     return;
   }
+  const left = new Set(tasks.map((t) => t.id));
+  await deleteItemData(doc._id, current.tasks.filter((t) => !left.has(t.id)).map((t) => t.id));
   // Only the team lead's edits change what the Discover page shows
   if (doc.ownerId.equals(currentUserId(res))) await syncListing(doc);
   res.json({ hackathon: await fullView(doc, currentUserId(res)) });
@@ -373,6 +453,7 @@ hackathonsRouter.delete('/:id', async (req, res) => {
   }
   await hackathons.deleteOne({ _id: doc._id });
   await syncListing(doc, true);
+  await deleteDataOf([doc._id]);
   await invites.deleteMany({ hackathonId: doc._id });
   // Projects built for it are kept, just no longer linked
   await projects.updateMany({ hackathonId: doc._id }, { $set: { hackathonId: null } });
@@ -557,7 +638,6 @@ hackathonsRouter.delete('/:id/team/:operativeId', async (req, res) => {
     return;
   }
 
-  const tasks = doc.tasks.map((t) => (t.assigneeId === operative.id ? { ...t, assigneeId: null } : t));
   const updated = await hackathons.findOneAndUpdate(
     { _id: doc._id },
     {
@@ -565,10 +645,11 @@ hackathonsRouter.delete('/:id/team/:operativeId', async (req, res) => {
         operatives: { id: operative.id },
         ...(operative.userId && ObjectId.isValid(operative.userId) ? { memberIds: new ObjectId(operative.userId) } : {}),
       },
-      $set: { tasks, updatedAt: new Date() },
+      // Only their tasks are touched, so one a teammate ticks at the same moment is not undone
+      $set: { 'tasks.$[t].assigneeId': null, updatedAt: new Date() },
       $inc: { version: 1 },
     },
-    { returnDocument: 'after' }
+    { arrayFilters: [{ 't.assigneeId': operative.id }], returnDocument: 'after' }
   );
   await invites.deleteMany({ hackathonId: doc._id, operativeId: operative.id });
   res.json({ hackathon: isSelf ? null : await fullView(updated!, userId), left: isSelf });

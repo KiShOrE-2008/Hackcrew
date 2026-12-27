@@ -98,7 +98,7 @@ export default function TasksPage() {
     flip(!task.completed);
     try {
       if (task.source === 'hackathon') await api.setTaskDone(task.sourceId, task.taskId, !task.completed);
-      else await api.updateProjectTask(task.sourceId, task.taskId, { column: task.completed ? 'todo' : 'done' });
+      else await api.moveProjectTask(task.sourceId, task.taskId, task.completed ? 'todo' : 'done');
       window.dispatchEvent(new Event('hackathons-changed'));
     } catch (err) {
       flip(task.completed);

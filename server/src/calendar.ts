@@ -13,7 +13,7 @@ const KEY_DATES = [
 
 /** Text escaping required by RFC 5545 */
 function escapeText(value: string) {
-  return value.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  return value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 }
 
 function stamp(date: Date) {
@@ -51,6 +51,9 @@ export function buildCalendar(name: string, hackathons: HackathonDoc[]) {
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeText(name)}`,
+    // How often a subscribed calendar should check for changes (calendar apps treat this as a hint)
+    'REFRESH-INTERVAL;VALUE=DURATION:PT6H',
+    'X-PUBLISHED-TTL:PT6H',
   ];
   for (const h of hackathons) {
     for (const e of hackathonEvents(h)) {

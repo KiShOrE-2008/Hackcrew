@@ -2,21 +2,23 @@
  * Utility helpers for date math, progress calculation, and formatting
  */
 
-/** Calculate days remaining until a deadline */
+/** Calendar days until a deadline, as people count them: 0 is any time today, 1 tomorrow, -1 yesterday */
 export function daysUntil(deadline: string | null): number | null {
   if (!deadline) return null;
-  const deadlineDate = new Date(deadline);
-  const now = new Date();
-  const diffMs = deadlineDate.getTime() - now.getTime();
-  return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  // Rounded, since a day is 23 or 25 hours when the clocks change
+  return Math.round((midnight(new Date(deadline)) - midnight(new Date())) / (1000 * 60 * 60 * 24));
 }
+
+/** Whether a deadline is over, to the minute */
+const hasPassed = (deadline: string | null) => deadline !== null && new Date(deadline).getTime() < Date.now();
 
 /** Format a time remaining string from a deadline */
 export function formatTimeRemaining(deadline: string | null): string {
   if (!deadline) return 'No deadline';
   const days = daysUntil(deadline);
   if (days === null) return 'No deadline';
-  if (days < 0) return 'OVERDUE';
+  if (hasPassed(deadline)) return 'OVERDUE';
   if (days === 0) return 'TODAY';
   if (days === 1) return '1 DAY';
   if (days <= 30) return `${days} DAYS`;
@@ -125,7 +127,7 @@ export function formatShortDate(dateStr: string | null): string {
 export function describeDeadline(deadline: string | null): string {
   const days = daysUntil(deadline);
   if (days === null) return 'No deadline set';
-  if (days === 0) return 'Due today';
+  if (days === 0) return hasPassed(deadline) ? 'Was due earlier today' : 'Due today';
   if (days === 1) return 'Due tomorrow';
   if (days > 1) return `Due in ${days} days`;
   if (days === -1) return 'Was due yesterday';
@@ -135,8 +137,7 @@ export function describeDeadline(deadline: string | null): string {
 /** Whether a hackathon still needs work and its deadline has passed */
 export function isOverdue(h: { status: string; submissionDeadline: string | null }): boolean {
   if (h.status === 'submitted' || h.status === 'completed') return false;
-  const days = daysUntil(h.submissionDeadline);
-  return days !== null && days < 0;
+  return hasPassed(h.submissionDeadline);
 }
 
 /** Initials for an avatar fallback */

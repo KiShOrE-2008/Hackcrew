@@ -6,6 +6,7 @@ import { ToastContainer } from '@/components/ToastContainer';
 import { InlineError } from '@/components/ErrorScreen';
 import { Spinner } from '@/components/Loading';
 import { TeammateSearch } from '@/components/TeammateSearch';
+import { Leaderboard } from '@/components/Leaderboard';
 import { api, type CurrentUser } from '@/lib/api';
 import { FriendsOverview, HackathonView, PersonSummary, ProjectInvite, TeamInvite, ToastMessage } from '@/lib/types';
 import { cleanUsernameInput, generateId, getInitials } from '@/lib/utils';
@@ -476,6 +477,7 @@ export default function FriendsPage() {
           </section>
         )}
 
+        <Leaderboard />
         <TeammateSearch />
       </main>
       <ToastContainer toasts={toasts} onRemoveToast={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />

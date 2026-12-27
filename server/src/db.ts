@@ -1,5 +1,5 @@
 import { MongoClient, MongoNetworkError, MongoServerSelectionError, Db } from 'mongodb';
-import type { EventDoc, FriendshipDoc, HackathonDoc, InviteDoc, ProjectDoc, UserDoc } from './models.js';
+import type { ChatMessageDoc, ChatReadDoc, CommentDoc, EventDoc, FileDoc, FriendshipDoc, HackathonDoc, InviteDoc, ProjectDoc, UserDoc } from './models.js';
 import type { TokenDoc } from './tokens.js';
 import type { RateLimitDoc } from './rate-limit.js';
 import type { PushDeviceDoc } from './push.js';
@@ -57,6 +57,16 @@ async function ensureIndexes(db: Db) {
     db.collection<PushDeviceDoc>('push_devices').createIndex({ userId: 1 }),
     db.collection<EventDoc>('events').createIndex({ submissionDeadline: 1 }),
     db.collection<EventDoc>('events').createIndex({ hackathonId: 1 }, { unique: true }),
+    db.collection<CommentDoc>('comments').createIndex({ parentId: 1, itemId: 1, _id: 1 }),
+    db.collection<UserDoc>('users').createIndex({ calendarTokenHash: 1 }, { sparse: true }),
+    db.collection<FileDoc>('files').createIndex({ parentId: 1, itemId: 1 }),
+    db.collection<ChatMessageDoc>('chat_messages').createIndex({ parentId: 1, _id: -1 }),
+    db.collection<ChatMessageDoc>('chat_messages').createIndex({ parentId: 1, updatedAt: 1 }),
+    db.collection<ChatMessageDoc>('chat_messages').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    db.collection<ChatReadDoc>('chat_reads').createIndex({ userId: 1, parentId: 1 }, { unique: true }),
+    // Rooms nobody opened for a year have no messages left either
+    db.collection<ChatReadDoc>('chat_reads').createIndex({ seenAt: 1 }, { expireAfterSeconds: 365 * 24 * 60 * 60 }),
+    db.collection<CommentDoc>('comments').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
   ]);
 }
 
@@ -75,6 +85,10 @@ export async function getDb(): Promise<Db> {
   const db = client.db(env.mongoDb);
   if (!globalForMongo._mongoIndexesReady) {
     globalForMongo._mongoIndexesReady = ensureIndexes(db);
+    // As with the connection: one bad moment must not fail every request until the server restarts
+    globalForMongo._mongoIndexesReady.catch(() => {
+      globalForMongo._mongoIndexesReady = undefined;
+    });
   }
   await globalForMongo._mongoIndexesReady;
   return db;
@@ -92,5 +106,9 @@ export async function collections() {
     rateLimits: db.collection<RateLimitDoc>('rate_limits'),
     pushDevices: db.collection<PushDeviceDoc>('push_devices'),
     events: db.collection<EventDoc>('events'),
+    comments: db.collection<CommentDoc>('comments'),
+    chatMessages: db.collection<ChatMessageDoc>('chat_messages'),
+    chatReads: db.collection<ChatReadDoc>('chat_reads'),
+    files: db.collection<FileDoc>('files'),
   };
 }

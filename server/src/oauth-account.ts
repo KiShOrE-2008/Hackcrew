@@ -1,5 +1,6 @@
 import { ObjectId } from 'mongodb';
 import { collections } from './db.js';
+import { dropOutsideAccess } from './reclaim.js';
 import type { UserDoc } from './models.js';
 import { insertUserWithUsername, isDuplicateUsername, isUsernameTaken, usernameSchema } from './usernames.js';
 
@@ -101,13 +102,14 @@ export async function signInWithOAuthProfile(provider: OAuthProvider, profile: O
         },
         ...(claimFromUnverified
           ? {
-              $unset: Object.fromEntries(['passwordHash', ...otherLinks].map((f) => [f, ''])),
+              $unset: Object.fromEntries(['passwordHash', 'calendarTokenHash', ...otherLinks].map((f) => [f, ''])),
               $inc: { sessionVersion: 1 },
             }
           : {}),
       },
       { returnDocument: 'after' }
     );
+    if (user && claimFromUnverified) await dropOutsideAccess(user._id);
     return user ? { user } : { error: `${provider}_conflict` };
   }
 

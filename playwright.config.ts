@@ -5,13 +5,16 @@
  */
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 5199;
-const API_PORT = 4199;
+// Another E2E_PORT gives a second run its own servers, database and output, so browsers can be tested side by side
+const PORT = Number(process.env.E2E_PORT) || 5199;
+const API_PORT = PORT - 1000;
+const SUFFIX = PORT === 5199 ? '' : `_${PORT}`;
+process.env.E2E_MONGODB_DB = `hackcrew_e2e${SUFFIX}`;
 
 export default defineConfig({
   testDir: 'e2e',
   globalSetup: './e2e/global-setup.ts',
-  outputDir: 'test-results/output',
+  outputDir: `test-results/output${SUFFIX}`,
   timeout: 120_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
@@ -33,12 +36,17 @@ export default defineConfig({
       API_PORT: String(API_PORT),
       APP_URL: `http://localhost:${PORT}`,
       MONGODB_URI: process.env.E2E_MONGODB_URI || 'mongodb://127.0.0.1:27017',
-      MONGODB_DB: 'hackcrew_e2e',
+      MONGODB_DB: process.env.E2E_MONGODB_DB,
       SESSION_SECRET: 'e2e-only-session-secret-not-for-real-use-0123456789',
       EMAIL_TRANSPORT: 'log',
       REMINDER_INTERVAL_MINUTES: '0',
       // Every page at seven sizes in a few minutes is far more than a person does
       API_RATE_LIMIT_MAX: '5000',
+      BLOB_READ_WRITE_TOKEN: '',
+      SENTRY_DSN: '',
+      // A stand-in GitHub that e2e/features.spec.ts starts; nothing reaches the real GitHub during tests
+      GITHUB_API_URL: `http://127.0.0.1:${API_PORT - 1}`,
+      GITHUB_TOKEN: '',
     },
   },
 });

@@ -9,6 +9,21 @@ import { OUTCOME_LABEL } from '@/lib/hackathon';
 
 const MONTHS_SHOWN = 12;
 
+/** Each judging criterion's average score as a share of its maximum, across the hackathons that recorded it */
+function judgingCriteria(list: HackathonView[]) {
+  const byName = new Map<string, { name: string; total: number; count: number }>();
+  for (const h of list) {
+    for (const s of h.retro?.scores ?? []) {
+      const key = s.criterion.trim().toLowerCase();
+      const entry = byName.get(key) ?? { name: s.criterion.trim(), total: 0, count: 0 };
+      entry.total += s.score / s.outOf;
+      entry.count++;
+      byName.set(key, entry);
+    }
+  }
+  return [...byName.values()].map((c) => ({ name: c.name, share: c.total / c.count, count: c.count })).sort((a, b) => a.share - b.share);
+}
+
 /** The last 12 calendar months, oldest first, with how many hackathons kicked off in each */
 function perMonth(list: HackathonView[], now: Date) {
   const months = Array.from({ length: MONTHS_SHOWN }, (_, i) => {
@@ -84,6 +99,8 @@ export default function StatsPage() {
   const withResult = all.filter((h) => h.result.outcome !== 'pending');
   const reachedShortlist = withResult.filter((h) => ['shortlisted', 'finalist', 'winner'].includes(h.result.outcome));
   const wins = withResult.filter((h) => h.result.outcome === 'winner');
+  // Judging criteria across hackathons (matched by name), weakest first: where to improve next time
+  const criteria = judgingCriteria(all);
   const months = perMonth(all, now);
   const monthMax = Math.max(1, ...months.map((m) => m.count));
   const tracks = countBy(all, (h) => h.domain || 'No track');
@@ -232,6 +249,34 @@ export default function StatsPage() {
                 {withResult.length > 0 && <BarList rows={outcomes} total={withResult.length} />}
               </section>
             </div>
+
+            {criteria.length > 0 && (
+              <section aria-labelledby="judging-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
+                <h2 id="judging-heading" className="font-display text-lg font-semibold">
+                  What judges score you on
+                </h2>
+                <p className="mt-1 text-sm text-ink-2">
+                  Your average on each criterion, from the scores recorded under Lessons learned and judging. Lowest
+                  first: the places to improve next time.
+                </p>
+                <ul className="mt-4 space-y-2 text-sm">
+                  {criteria.map((c) => (
+                    <li key={c.name} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3">
+                      <span className="truncate">{c.name}</span>
+                      <span className="h-2 rounded-full bg-sunken overflow-hidden" aria-hidden="true">
+                        <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.round(c.share * 100)}%` }} />
+                      </span>
+                      <span className="tabular-nums text-ink-2">
+                        {Math.round(c.share * 100)}%{' '}
+                        <span className="text-ink-3">
+                          ({c.count} {c.count === 1 ? 'hackathon' : 'hackathons'})
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             {wins.length > 0 && (
               <section aria-labelledby="wins-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">

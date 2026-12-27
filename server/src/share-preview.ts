@@ -10,6 +10,7 @@ import { collections } from './db.js';
 import { env } from './env.js';
 import { escapeHtml } from './mailer.js';
 import { findInvite } from './routes/invites.js';
+import { publicProject } from './routes/showcase.js';
 
 // The built page: next to the bundle on Vercel (copied there by scripts/build-vercel.mjs), or the client build
 const SHELL_PATHS = [new URL('./index.html', import.meta.url), new URL('../../client/dist/index.html', import.meta.url)];
@@ -50,10 +51,21 @@ async function invitePreview(token: string): Promise<Preview | null> {
   };
 }
 
+async function projectPreview(id: string): Promise<Preview | null> {
+  const project = await publicProject(id);
+  if (!project) return null;
+  return {
+    title: `${project.title} on Hackcrew`,
+    description: (project.tagline || project.description || 'A hackathon project on Hackcrew.').slice(0, 200),
+  };
+}
+
 /** The page with this link's own title and description in every preview tag */
 function withPreview(html: string, preview: Preview, url: string) {
-  const title = escapeHtml(preview.title);
-  const description = escapeHtml(preview.description);
+  // A "$" means something in a replacement ("$1"), so one in a title is doubled to stay a plain dollar sign
+  const text = (s: string) => escapeHtml(s).replace(/\$/g, '$$$$');
+  const title = text(preview.title);
+  const description = text(preview.description);
   return html
     .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${title}$2`)
     .replace(/(<meta name="twitter:title" content=")[^"]*(")/, `$1${title}$2`)
@@ -65,8 +77,8 @@ function withPreview(html: string, preview: Preview, url: string) {
 }
 
 /**
- * Express handler for /u/:handle and /invite/:token. A private profile, an old invite or a database hiccup gets
- * the page with the general preview (on Vercel this function is the only thing answering these paths)
+ * Express handler for /u/:handle, /p/:projectId and /invite/:token. A private profile or project, an old invite or
+ * a database hiccup gets the page with the general preview (on Vercel this function is the only thing answering these paths)
  */
 export async function sharePreview(req: Request, res: Response, next: NextFunction) {
   const html = shellHtml();
@@ -74,7 +86,11 @@ export async function sharePreview(req: Request, res: Response, next: NextFuncti
   if (!html) return next();
   let preview: Preview | null = null;
   try {
-    preview = req.params.handle ? await profilePreview(String(req.params.handle)) : await invitePreview(String(req.params.token));
+    preview = req.params.handle
+      ? await profilePreview(String(req.params.handle))
+      : req.params.projectId
+        ? await projectPreview(String(req.params.projectId))
+        : await invitePreview(String(req.params.token));
   } catch {
     // Fall back to the general preview
   }

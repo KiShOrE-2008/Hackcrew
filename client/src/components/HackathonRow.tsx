@@ -2,6 +2,8 @@ import React from 'react';
 import { Link } from 'react-router';
 import { HackathonView } from '@/lib/types';
 import { Pencil } from 'lucide-react';
+import { useUnread } from '@/lib/unread';
+import { UnreadBadge } from './UnreadBadge';
 import {
   STATUS_META,
   describeDeadline,
@@ -15,6 +17,7 @@ interface HackathonRowProps {
 }
 
 export const HackathonRow: React.FC<HackathonRowProps> = ({ hackathon: h, onEdit }) => {
+  const unread = useUnread().get(h.id)?.count;
   const meta = STATUS_META[h.status];
   const overdue = isOverdue(h);
   const finished = h.status === 'submitted' || h.status === 'completed';
@@ -34,6 +37,7 @@ export const HackathonRow: React.FC<HackathonRowProps> = ({ hackathon: h, onEdit
             {h.title}
           </Link>
           {h.priority === 'high' && <span className="sr-only">(high priority)</span>}
+          <UnreadBadge count={unread} />
           {h.role === 'member' && (
             <span className="text-xs font-medium text-accent bg-accent-soft rounded px-1.5 py-0.5 shrink-0">
               Shared

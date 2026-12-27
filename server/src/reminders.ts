@@ -4,6 +4,7 @@ import { isDeliverable, sendMail } from './mailer.js';
 import { DEFAULT_REMINDERS } from './models.js';
 import { notify } from './push.js';
 import { sendActivityNudges } from './nudges.js';
+import { sendEventReminders } from './event-reminders.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -42,7 +43,7 @@ export async function sendDueReminders(now = new Date()) {
       .find({ _id: { $in: [h.ownerId, ...(h.memberIds ?? [])] }, isDemo: { $ne: true } }, { projection: { email: 1 } })
       .toArray();
     const to = recipients.map((u) => u.email).filter(isDeliverable);
-    const emailed = to.length > 0 && (await sendMail(reminderEmail(to, h, nearest)));
+    const emailed = to.length > 0 && (await sendMail(reminderEmail(to, h, Math.max(1, Math.ceil(daysLeft)))));
     const days = Math.max(1, Math.ceil(daysLeft));
     const open = h.tasks.filter((t) => !t.completed).length;
     const pushed = await notify([h.ownerId, ...(h.memberIds ?? [])], {
@@ -62,6 +63,7 @@ export function startReminderTimer(intervalMinutes: number) {
   if (!intervalMinutes || intervalMinutes <= 0) return;
   const run = () => {
     sendDueReminders().catch((err) => console.error('Reminder check failed:', err instanceof Error ? err.message : err));
+    sendEventReminders().catch((err) => console.error('Discover reminders failed:', err instanceof Error ? err.message : err));
     sendActivityNudges().catch((err) => console.error('Activity notifications failed:', err instanceof Error ? err.message : err));
   };
   setTimeout(run, 10_000);

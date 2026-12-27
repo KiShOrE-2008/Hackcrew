@@ -7,7 +7,9 @@ import { MongoClient } from 'mongodb';
 export default async function globalSetup() {
   const client = await MongoClient.connect(process.env.E2E_MONGODB_URI || 'mongodb://127.0.0.1:27017');
   try {
-    await client.db('hackcrew_e2e').collection('rate_limits').deleteMany({});
+    await client.db(process.env.E2E_MONGODB_DB).collection('rate_limits').deleteMany({});
+    // Listings left by a run that was stopped halfway would show up twice on Discover
+    await client.db(process.env.E2E_MONGODB_DB).collection('events').deleteMany({});
   } finally {
     await client.close();
   }

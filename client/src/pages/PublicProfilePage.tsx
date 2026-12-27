@@ -50,7 +50,8 @@ export default function PublicProfilePage() {
           <Wordmark />
         </Link>
         <Link to="/login?mode=signup" className="btn btn-secondary text-sm">
-          Track your own hackathons
+          <span className="sm:hidden">Sign up</span>
+          <span className="hidden sm:inline">Track your own hackathons</span>
         </Link>
       </div>
     </header>

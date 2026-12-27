@@ -18,6 +18,10 @@ import { RemindersPanel } from '@/components/hackathon/RemindersPanel';
 import { ProjectPanel } from '@/components/hackathon/ProjectPanel';
 import { TeamActivityPanel } from '@/components/hackathon/TeamActivityPanel';
 import { DiscoverPanel } from '@/components/hackathon/DiscoverPanel';
+import { StarterTasks } from '@/components/hackathon/StarterTasks';
+import { TeamChat } from '@/components/TeamChat';
+import { MoneyPanel } from '@/components/hackathon/MoneyPanel';
+import { IdeaBoard } from '@/components/hackathon/IdeaBoard';
 import { STATUS_META, describeDeadline, formatDate, generateId, isOverdue } from '@/lib/utils';
 import { ErrorScreen } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
@@ -69,6 +73,14 @@ export default function HackathonDetailPage() {
     };
   }, [hackathonId, reloadKey]);
 
+  // Ticks made offline were just sent: carry on from the server's copy
+  useEffect(() => {
+    if (!hackathonId) return;
+    const refresh = () => void api.getHackathon(hackathonId).then(setHackathon).catch(() => undefined);
+    window.addEventListener('offline-synced', refresh);
+    return () => window.removeEventListener('offline-synced', refresh);
+  }, [hackathonId]);
+
   const addToast = (title: string, message: string, type: ToastMessage['type'] = 'success') => {
     const id = `toast-${generateId()}`;
     setToasts((prev) => [...prev, { id, title, message, type }]);
@@ -107,7 +119,8 @@ export default function HackathonDetailPage() {
       tasks: hackathon.tasks.map((t) => (t.id === taskId ? { ...t, completed: !t.completed } : t)),
     });
     try {
-      setHackathon(await api.setTaskDone(hackathon.id, taskId, !task.completed));
+      const updated = await api.setTaskDone(hackathon.id, taskId, !task.completed);
+      if (updated) setHackathon(updated);
       announceChange();
     } catch (err) {
       setHackathon(previous);
@@ -361,6 +374,7 @@ export default function HackathonDetailPage() {
                 </option>
               ))}
             </select>
+            <TeamChat kind="hackathon" id={hackathon.id} title={hackathon.title} people={hackathon.operatives.map((o) => ({ name: o.name, username: o.username }))} canModerate={isOwner} />
             {countdownTarget(hackathon) && (
               <button onClick={() => setCountdownOpen(true)} className="btn btn-secondary">
                 <Timer className="w-4 h-4" />
@@ -423,6 +437,11 @@ export default function HackathonDetailPage() {
 
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] items-start">
           <div className="space-y-6 min-w-0">
+            {/* Before kickoff, and while ideas are still being picked */}
+            {(hackathon.status === 'not_started' || ((hackathon.ideas ?? []).length > 0 && !(hackathon.ideas ?? []).some((i) => i.chosen))) && (
+              <IdeaBoard hackathon={hackathon} isOwner={isOwner} onChange={setHackathon} onToast={addToast} />
+            )}
+
             <section aria-labelledby="ps-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
               <div className="flex items-center justify-between gap-3">
                 <h2 id="ps-heading" className="font-display text-lg font-semibold">
@@ -442,7 +461,31 @@ export default function HackathonDetailPage() {
                 </h2>
                 <span className="text-sm text-ink-3">Progress is weighted by task size</span>
               </div>
+              <StarterTasks
+                key={`starter-${hackathon.tasks.length}`}
+                hackathon={hackathon}
+                onAdd={(picked) =>
+                  save(
+                    {
+                      tasks: [
+                        ...hackathon.tasks,
+                        ...picked.map((t) => ({
+                          id: `t-${generateId()}`,
+                          title: t.title,
+                          completed: false,
+                          weight: t.weight,
+                          dueDate: t.dueDate,
+                          ...assigneeFields(null),
+                        })),
+                      ],
+                    },
+                    ['Tasks added', `${picked.length} suggested ${picked.length === 1 ? 'task was' : 'tasks were'} added.`]
+                  )
+                }
+              />
               <TaskChecklist
+                hackathonId={hackathon.id}
+                openCommentsFor={new URLSearchParams(window.location.search).get('comments')}
                 tasks={hackathon.tasks}
                 operatives={hackathon.operatives}
                 onToggleTask={handleToggleTask}
@@ -493,6 +536,13 @@ export default function HackathonDetailPage() {
               onInviteFriend={handleInviteFriend}
               onInviteByUsername={handleInviteByUsername}
               onRemove={handleRemove}
+            />
+            <MoneyPanel
+              hackathon={hackathon}
+              currentUserId={me?.id ?? null}
+              isOwner={isOwner}
+              onChange={(money) => setHackathon((h) => (h ? { ...h, money } : h))}
+              onToast={addToast}
             />
             <RemindersPanel
               reminders={hackathon.reminders}

@@ -26,6 +26,56 @@ export interface HackathonResult {
 export interface HackathonRetro {
   wentWell: string;
   change: string;
+  // What the judges said, and how they scored each criterion (older notes have neither)
+  judgeNotes?: string;
+  scores?: JudgeScore[];
+}
+
+/** A teammate named on an expense; the name is kept so the sums still read right if they leave the team */
+export interface MoneyPerson {
+  id: string;
+  name: string;
+}
+
+/** Something one teammate paid for, split equally among the people it was for. Amounts are whole cents */
+export interface Expense {
+  id: string;
+  title: string;
+  amount: number;
+  paidBy: MoneyPerson;
+  splitAmong: MoneyPerson[];
+  // Account that added it
+  addedBy: string;
+  createdAt: string;
+}
+
+/** A hackathon's shared costs and how the team splits the prize; only the team sees it */
+export interface HackathonMoney {
+  currency: string;
+  expenses: Expense[];
+  // Shares by operative id: 1 each is an equal split, 2 gets twice as much, 0 gets nothing. Missing means 1
+  prize: { amount: number; refundFirst: boolean; shares: Record<string, number> } | null;
+}
+
+/** An idea on the hackathon's idea board, as the viewer sees it */
+export interface IdeaView {
+  id: string;
+  title: string;
+  description: string;
+  authorName: string;
+  votes: number;
+  // The viewer voted for it, may remove it (its author or the team lead), and it was chosen as the project
+  voted: boolean;
+  canRemove: boolean;
+  chosen: boolean;
+  createdAt: string;
+}
+
+/** One judging criterion and the team's score on it, e.g. Innovation 8 out of 10 */
+export interface JudgeScore {
+  criterion: string;
+  score: number;
+  outOf: number;
 }
 
 /** Emails sent to everyone on the team with an account, this many days before the submission deadline */
@@ -60,6 +110,10 @@ export interface HackathonView {
   result: HackathonResult;
   // Filled in by the server for older hackathons
   retro?: HackathonRetro;
+  // Expenses and the prize split; changed only through their own endpoints
+  money?: HackathonMoney;
+  // The idea board, newest first; set by the server and changed only through its own endpoints
+  ideas?: IdeaView[];
   reminders: ReminderSettings;
   // Set by the server: the Discover listing made from this hackathon, and the listing it was added from
   listedEventId?: string | null;
@@ -85,9 +139,49 @@ export interface DiscoverEvent {
   finalPresentationDate: string | null;
   // How many people added it to their hackathons
   added: number;
-  // Set for the viewer: they listed it, or already added it
+  // Set for the viewer: they listed it, reported it, or already added it
   mine: boolean;
+  reported: boolean;
+  // The viewer asked to be reminded before registration closes
+  following: boolean;
   addedHackathonId: string | null;
+}
+
+/** A file attached to a hackathon task or a project card */
+export interface AttachmentView {
+  id: string;
+  name: string;
+  size: number;
+  contentType: string;
+  uploaderName: string;
+  createdAt: string;
+  // The uploader, or the team lead, can remove it
+  canRemove: boolean;
+}
+
+/** A message in a hackathon's or project's team chat */
+export interface ChatMessage {
+  id: string;
+  authorId: string;
+  authorName: string;
+  // Empty once deleted
+  text: string;
+  createdAt: string;
+  edited: boolean;
+  deleted: boolean;
+  mine: boolean;
+}
+
+/** A comment on a hackathon task or a project card, seen by everyone on that team */
+export interface CommentView {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  // Teammates mentioned with @username
+  mentions: string[];
+  createdAt: string;
+  mine: boolean;
 }
 
 /** A person on the team list. userId is set once they have accepted an invite and have an account */
@@ -220,6 +314,20 @@ export interface ProfileSettings extends PublicProfile {
   canBePublic: boolean;
 }
 
+/** One person on the friends leaderboard; only people who joined it are on it */
+export interface LeaderboardRow {
+  userId: string;
+  name: string;
+  username: string;
+  profilePublic: boolean;
+  isMe: boolean;
+  // As their public profile would count them: hidden hackathons are left out
+  hackathons: number;
+  wins: number;
+  currentStreak: number;
+  longestStreak: number;
+}
+
 /** Someone shown in friend lists and search results */
 export interface PersonSummary {
   userId: string;
@@ -286,6 +394,8 @@ export interface ProjectTask {
   assignedAt: string | null;
   // Pull request number in the project's GitHub repository; the card moves to Done when it is merged
   pullRequest?: number | null;
+  // Short number within the project, shown as C-12; a commit saying "done C-12" moves the card to Done
+  number?: number;
 }
 
 export interface Milestone {
@@ -470,8 +580,32 @@ export interface ProfileProject {
   hackathonTitle: string | null;
   position: 'Owner' | 'Collaborator';
   progress: number;
+  // It has its own public page at /p/<id>
+  hasPage: boolean;
   // Only sent to the owner of the profile: whether it is on the public page (projects are off by default)
   shown?: boolean;
+}
+
+/** A project's own public page at /p/<id>, readable by anyone */
+export interface PublicProject {
+  id: string;
+  title: string;
+  tagline: string;
+  description: string;
+  status: ProjectStatus;
+  techStack: string[];
+  links: ProjectLinks;
+  hackathon: { title: string; outcome: HackathonOutcome; placement: string } | null;
+  // The owner, and collaborators who have a public profile; everyone else is only counted
+  team: { name: string; handle: string | null }[];
+  others: number;
+  screenshots: { id: string; name: string }[];
+}
+
+/** The owner's settings for that page: whether it is on, and the pictures on the project's cards to choose from */
+export interface ShowcaseSettings {
+  on: boolean;
+  images: { id: string; name: string; picked: boolean }[];
 }
 
 export interface ToastMessage {
