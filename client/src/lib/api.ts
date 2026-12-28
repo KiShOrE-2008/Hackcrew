@@ -1,11 +1,17 @@
 import { countQueued, eraseCount, eraseOffline, eraseSaved, isKept, ME_URL, patchMyTasks, queueChange, readSaved, save, saveChanged, sendQueued } from './offline';
 import {
+  AiQuestion,
+  AiStatus,
+  AiTask,
+  AiWriteUp,
   AppNotification,
   AttachmentView,
   BoardColumn,
   CertificateView,
   ChatMessage,
   CommentView,
+  DiscordChannel,
+  DiscordCode,
   DiscoverEvent,
   FreeRange,
   FriendsOverview,
@@ -243,6 +249,15 @@ export interface PushConfig {
   telegram: boolean;
 }
 
+/** Phones with an older Android app than the published one, for the reinstall notification */
+export interface AdminAppUpdate {
+  version: string;
+  // Whether the server can send to phones (Firebase is set up)
+  ready: boolean;
+  waiting: number;
+  notified: number;
+}
+
 export interface AdminOverview {
   accounts: number;
   demoAccounts: number;
@@ -381,6 +396,8 @@ export const api = {
   reportEvent: (eventId: string, reason: 'spam' | 'wrong' | 'other') =>
     request<{ ok: true }>(`/api/events/${encodeURIComponent(eventId)}/report`, { method: 'POST', body: JSON.stringify({ reason }) }),
   adminOverview: () => request<AdminOverview>('/api/admin/overview'),
+  adminAppUpdate: () => request<AdminAppUpdate>('/api/admin/app-update'),
+  adminNotifyOldApps: () => request<AdminAppUpdate & { sent: number }>('/api/admin/app-update', { method: 'POST' }),
   adminReports: () => request<{ reports: AdminReport[] }>('/api/admin/reports').then((r) => r.reports),
   adminClearReports: (eventId: string) =>
     request<{ ok: true }>(`/api/admin/events/${encodeURIComponent(eventId)}/clear`, { method: 'POST' }),
@@ -403,6 +420,20 @@ export const api = {
   saveMoney: (id: string, settings: Pick<HackathonMoney, 'currency' | 'prize'>) =>
     request<{ money: HackathonMoney }>(hackathonUrl(id, '/money'), send('PUT', settings)).then((r) => r.money),
   // The team lead's join code; null when there is none
+  aiStatus: () => request<AiStatus>('/api/ai', { background: true }),
+  aiTasks: (hackathonId: string) => request<{ tasks: AiTask[] }>(`/api/ai/tasks/${encodeURIComponent(hackathonId)}`, send('POST')).then((r) => r.tasks),
+  aiWriteUp: (projectId: string) =>
+    request<{ writeUp: AiWriteUp }>(`/api/ai/write-up/${encodeURIComponent(projectId)}`, send('POST')).then((r) => r.writeUp),
+  aiQuestions: (projectId: string) =>
+    request<{ questions: AiQuestion[] }>(`/api/ai/questions/${encodeURIComponent(projectId)}`, send('POST')).then((r) => r.questions),
+  // The person's own Discord, for the bot's commands
+  discordAccount: () => request<{ ready: boolean; name: string | null }>('/api/discord', { background: true }),
+  linkDiscord: () => request<DiscordCode>('/api/discord/link', send('POST')),
+  unlinkDiscord: () => request<{ ok: true }>('/api/discord/link', send('DELETE')),
+  // The channel a hackathon's updates go to
+  hackathonDiscord: (id: string) => request<{ ready: boolean; channel: DiscordChannel | null }>(hackathonUrl(id, '/discord'), { background: true }),
+  connectHackathonDiscord: (id: string) => request<DiscordCode>(hackathonUrl(id, '/discord'), send('POST')),
+  disconnectHackathonDiscord: (id: string) => request<{ ok: true }>(hackathonUrl(id, '/discord'), send('DELETE')),
   joinLink: (id: string) => request<{ link: JoinLink | null }>(hackathonUrl(id, '/join-link')).then((r) => r.link),
   createJoinLink: (id: string) => request<{ link: JoinLink }>(hackathonUrl(id, '/join-link'), send('POST')).then((r) => r.link),
   deleteJoinLink: (id: string) => request<{ ok: true }>(hackathonUrl(id, '/join-link'), send('DELETE')),
@@ -531,7 +562,7 @@ export const api = {
       throw err;
     })),
   pushSettings: () => request<PushSettings>('/api/push'),
-  addPushDevice: (device: { kind: 'web'; subscription: PushSubscriptionJSON } | { kind: 'fcm'; token: string }) =>
+  addPushDevice: (device: { kind: 'web'; subscription: PushSubscriptionJSON } | { kind: 'fcm'; token: string; appVersion?: string }) =>
     request<{ ok: true }>('/api/push/devices', send('POST', device)),
   removePushDevice: (which: { key: string } | { id: string }) => request<{ ok: true }>('/api/push/devices', send('DELETE', which)),
   setPushPrefs: (prefs: Partial<PushSettings['prefs']>) =>

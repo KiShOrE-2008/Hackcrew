@@ -207,6 +207,18 @@ const appHasFirebase = () => /\bHackcrewPush\b/.test(navigator.userAgent);
 
 let appToken: string | null = null;
 
+/** The version of the app on this phone, as in "1.3" */
+export const installedVersion = async () => (await App.getInfo()).version;
+
+/** Downloads the published app in the phone's browser: the app itself cannot save files */
+export const downloadApp = () => Browser.open({ url: `${window.location.origin}/download/hackcrew.apk` });
+
+/** Links this phone to the account, with its app version so the admin page can tell who has an old one */
+async function registerPhone() {
+  const appVersion = await installedVersion().catch(() => undefined);
+  await api.addPushDevice({ kind: 'fcm', token: await fcmToken(), appVersion });
+}
+
 /** This phone's FCM token, asking Firebase for one if needed */
 function fcmToken(): Promise<string> {
   if (appToken) return Promise.resolve(appToken);
@@ -243,7 +255,7 @@ export async function enableAppPush(userId: string): Promise<PushState> {
   if (receive === 'prompt' || receive === 'prompt-with-rationale') receive = (await PushNotifications.requestPermissions()).receive;
   if (receive === 'denied') return 'blocked';
   if (receive !== 'granted') return 'off';
-  await api.addPushDevice({ kind: 'fcm', token: await fcmToken() });
+  await registerPhone();
   setPushOwner(userId);
   return 'on';
 }
@@ -261,7 +273,7 @@ export async function unlinkAppPush() {
 export async function relinkAppPush(userId: string) {
   if (!appHasFirebase() || pushOwner() !== userId) return;
   if ((await PushNotifications.checkPermissions()).receive !== 'granted') return;
-  await api.addPushDevice({ kind: 'fcm', token: await fcmToken() });
+  await registerPhone();
 }
 
 /** A notification that arrives while the app is open: a banner at the top, which opens its page when tapped */

@@ -309,7 +309,7 @@ authRouter.post('/password', requireUser('Not signed in'), async (req, res) => {
 // Sign out every device, including this one
 authRouter.post('/logout-all', requireUser('Not signed in'), async (_req, res) => {
   const { users, pushDevices } = await collections();
-  await users.updateOne({ _id: currentUserId(res) }, { $inc: { sessionVersion: 1 } });
+  await users.updateOne({ _id: currentUserId(res) }, { $inc: { sessionVersion: 1 }, $unset: { discord: '' } });
   // A lost or shared device should stop showing this account's notifications too
   await pushDevices.deleteMany({ userId: currentUserId(res) });
   deleteSession(res);

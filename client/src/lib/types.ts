@@ -671,3 +671,46 @@ export interface ToastMessage {
   title: string;
   message: string;
 }
+
+/** The Discord channel a hackathon's updates go to, and why the last one was refused */
+export interface DiscordChannel {
+  name: string;
+  problem: string | null;
+}
+
+/** A one-time code to send the Discord bot, and the link that adds the bot to a server */
+export interface DiscordCode {
+  code: string;
+  inviteUrl: string;
+  minutes: number;
+}
+
+/** What the AI helpers can do for this person today */
+export interface AiStatus {
+  enabled: boolean;
+  left: number;
+}
+
+export interface AiTask {
+  title: string;
+  weight: number;
+  reason: string;
+  // When in the hackathon it is due: 0 is kickoff, 1 the submission deadline
+  at: number;
+}
+
+/** The parts of a project write-up that AI can draft; the team and links are never sent to it */
+export interface AiWriteUp {
+  inspiration: string;
+  whatItDoes: string;
+  howWeBuiltIt: string;
+  challenges: string;
+  accomplishments: string;
+  whatsNext: string;
+}
+
+export interface AiQuestion {
+  question: string;
+  why: string;
+  tip: string;
+}

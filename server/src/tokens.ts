@@ -4,7 +4,8 @@ import { collections } from './db.js';
 
 // telegram_link: connects a Telegram chat to an account (telegram-bot.ts)
 // app_login: the one-time code that hands a Google or GitHub sign-in from the phone's browser back to the Android app
-export type TokenPurpose = 'verify_email' | 'reset_password' | 'app_login' | 'telegram_link';
+// discord_link and discord_channel: the codes for the Discord bot's /link and /connect commands (discord-bot.ts)
+export type TokenPurpose = 'verify_email' | 'reset_password' | 'app_login' | 'telegram_link' | 'discord_link' | 'discord_channel';
 
 export interface TokenDoc {
   _id: ObjectId;
@@ -14,6 +15,8 @@ export interface TokenDoc {
   tokenHash: string;
   // app_login only: hash of the secret the app keeps, so an intercepted code is useless on its own (PKCE)
   challenge?: string;
+  // discord_channel only: the hackathon whose updates the channel will get
+  hackathonId?: ObjectId;
   expiresAt: Date;
   createdAt: Date;
 }
@@ -27,7 +30,7 @@ export function newRawToken() {
 }
 
 /** Creates a single-use token, replacing any earlier one for the same purpose */
-export async function issueToken(userId: ObjectId, purpose: TokenPurpose, ttlMs: number, challenge?: string) {
+export async function issueToken(userId: ObjectId, purpose: TokenPurpose, ttlMs: number, extra: Pick<TokenDoc, 'challenge' | 'hackathonId'> = {}) {
   const { tokens } = await collections();
   const raw = newRawToken();
   await tokens.deleteMany({ userId, purpose });
@@ -36,7 +39,8 @@ export async function issueToken(userId: ObjectId, purpose: TokenPurpose, ttlMs:
     userId,
     purpose,
     tokenHash: hashToken(raw),
-    ...(challenge ? { challenge } : {}),
+    ...(extra.challenge ? { challenge: extra.challenge } : {}),
+    ...(extra.hackathonId ? { hackathonId: extra.hackathonId } : {}),
     expiresAt: new Date(Date.now() + ttlMs),
     createdAt: new Date(),
   });
@@ -58,9 +62,13 @@ export async function consumeAppLogin(raw: string, verifier: string) {
   return doc?.userId ?? null;
 }
 
-/** Uses up a token; returns its user id, or null if it is unknown, used or expired */
-export async function consumeToken(raw: string, purpose: TokenPurpose) {
+/** Uses up a token; null if it is unknown, used or expired */
+export async function takeToken(raw: string, purpose: TokenPurpose) {
   const { tokens } = await collections();
-  const doc = await tokens.findOneAndDelete({ tokenHash: hashToken(raw), purpose, expiresAt: { $gt: new Date() } });
-  return doc?.userId ?? null;
+  return tokens.findOneAndDelete({ tokenHash: hashToken(raw), purpose, expiresAt: { $gt: new Date() } });
+}
+
+/** takeToken() for tokens that only name a person; returns their id */
+export async function consumeToken(raw: string, purpose: TokenPurpose) {
+  return (await takeToken(raw, purpose))?.userId ?? null;
 }

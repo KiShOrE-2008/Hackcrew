@@ -113,6 +113,18 @@ export const env = {
   // Telegram bot: the token @BotFather gives. The API address is only changed for tests
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN?.trim(),
   telegramApiUrl: (process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, ''),
+  // Discord bot: both from the app's pages on discord.com/developers. The API address is only changed for tests
+  discordBotToken: process.env.DISCORD_BOT_TOKEN?.trim(),
+  discordPublicKey: process.env.DISCORD_PUBLIC_KEY?.trim(),
+  discordApiUrl: (process.env.DISCORD_API_URL || 'https://discord.com/api/v10').replace(/\/$/, ''),
+  // AI helpers, through Groq (console.groq.com); off without a key. The first model is used, the next ones when it
+  // has reached its free limit. The API address is only changed for tests
+  groqApiKey: process.env.GROQ_API_KEY?.trim(),
+  groqModels: (process.env.GROQ_MODELS || 'openai/gpt-oss-120b,openai/gpt-oss-20b')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean),
+  groqApiUrl: (process.env.GROQ_API_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
   // For tests only: a stand-in for Google's token and FCM endpoints, and push endpoints on any host
   fcmApiUrl: (process.env.FCM_API_URL || 'https://fcm.googleapis.com').replace(/\/$/, ''),
   googleTokenUrl: process.env.GOOGLE_TOKEN_URL,

@@ -52,6 +52,8 @@ export interface UserDoc {
   timeZone?: string;
   // Activity notifications already sent ("week:2026-12-28", "streak:2026-12-26"), the latest few
   nudgesSent?: string[];
+  // The Discord account linked for the bot's commands
+  discord?: { id: string; name: string };
   // Joined the friends leaderboard, which shows their totals and streaks to friends who joined too
   onLeaderboard?: boolean;
   // Shown on the public profile and in the teammate search
@@ -95,6 +97,8 @@ export type HackathonDoc = Omit<HackathonView, 'id' | 'role' | 'version' | 'idea
   joinLink?: { code: string; expiresAt: Date };
   // Hours each member marked as free, by account id (see routes/availability.ts)
   availability?: Record<string, FreeRange[]>;
+  // The Discord channel that gets this hackathon's updates (see discord.ts), and why the last one was refused
+  discord?: { channelId: string; channelName: string; connectedAt: Date; problem?: string };
   // When the status last became submitted or completed; removed if it goes back to in progress
   submittedAt?: Date;
   createdAt: Date;
@@ -324,6 +328,7 @@ export function toHackathonView(doc: HackathonDoc, viewerId?: ObjectId): Hackath
     submittedAt: _submittedAt,
     joinLink: _joinLink,
     availability: _availability,
+    discord: _discord,
     ideas,
     chosenIdeaId,
     createdAt: _createdAt,

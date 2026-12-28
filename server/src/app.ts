@@ -31,6 +31,8 @@ import { githubRouter, githubWebhookRouter } from './routes/github.js';
 import { projectsRouter } from './routes/projects.js';
 import { pushRouter } from './routes/push.js';
 import { telegramRouter, telegramWebhookRouter } from './routes/telegram.js';
+import { discordChannelRouter, discordRouter, discordWebhookRouter } from './routes/discord.js';
+import { aiRouter } from './routes/ai.js';
 import { apiRateLimit } from './rate-limit.js';
 import { sharePreview } from './share-preview.js';
 
@@ -40,6 +42,7 @@ app.disable('x-powered-by');
 // Hosting platforms put a proxy in front of the app; trust it so req.ip is the visitor's address
 if (env.isProduction) app.set('trust proxy', 1);
 app.use('/api/github/webhook', githubWebhookRouter);
+app.use('/api/discord/interactions', discordWebhookRouter);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
@@ -52,6 +55,7 @@ app.use('/api/hackathons', moneyRouter);
 app.use('/api/hackathons', joinLinkRouter);
 app.use('/api/hackathons', availabilityRouter);
 app.use('/api/hackathons', submissionCheckRouter);
+app.use('/api/hackathons', discordChannelRouter);
 app.use('/api/certificates', certificatesRouter);
 app.use('/api/search', searchRouter);
 app.use('/api/events', eventsRouter);
@@ -71,6 +75,8 @@ app.use('/api/showcase', showcaseRouter);
 app.use('/api/github', githubRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/telegram', telegramRouter);
+app.use('/api/discord', discordRouter);
+app.use('/api/ai', aiRouter);
 app.use('/api/cron', cronRouter);
 // Settings the pages need at start: the public Sentry DSN, when error monitoring is on
 app.get('/api/client-config', (_req, res) => {

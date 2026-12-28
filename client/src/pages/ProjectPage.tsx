@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, FileText, LogOut, Pencil, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, FileText, LogOut, Mic, Pencil, Trash2, Users } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { ToastContainer } from '@/components/ToastContainer';
 import { ProjectBoard } from '@/components/project/ProjectBoard';
@@ -8,6 +8,8 @@ import { TaskEditor } from '@/components/project/TaskEditor';
 import { TeamChat } from '@/components/TeamChat';
 import { ShowcasePanel } from '@/components/project/ShowcasePanel';
 import { WriteUpDraft } from '@/components/project/WriteUpDraft';
+import { PitchPractice } from '@/components/project/PitchPractice';
+import { useAi } from '@/lib/useAi';
 import { MilestonesPanel } from '@/components/project/MilestonesPanel';
 import { ProjectTeamPanel } from '@/components/project/ProjectTeamPanel';
 import { ActivityPanel } from '@/components/project/ActivityPanel';
@@ -59,6 +61,8 @@ export default function ProjectPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState(false);
   const [writingUp, setWritingUp] = useState(false);
+  const [practising, setPractising] = useState(false);
+  const { status: ai } = useAi();
   // A card opened from a comment notification starts open
   const [openTaskId, setOpenTaskId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('comments'));
   const [syncing, setSyncing] = useState(false);
@@ -293,6 +297,12 @@ export default function ProjectPage() {
               <FileText className="w-4 h-4" />
               Write-up
             </button>
+            {ai?.enabled && (
+              <button onClick={() => setPractising(true)} className="btn btn-secondary">
+                <Mic className="w-4 h-4" />
+                Practice
+              </button>
+            )}
             {isOwner ? (
               <button onClick={handleDelete} className="btn btn-danger" aria-label="Delete project">
                 <Trash2 className="w-4 h-4" />
@@ -435,6 +445,7 @@ export default function ProjectPage() {
           onDelete={() => run(() => api.deleteProjectTask(id, openTask.id), 'Could not delete the card')}
         />
       )}
+      {practising && <PitchPractice project={project} onClose={() => setPractising(false)} />}
       {writingUp && <WriteUpDraft project={project} onClose={() => setWritingUp(false)} onToast={addToast} />}
       {editing && (
         <ProjectFormModal

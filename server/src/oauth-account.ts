@@ -102,7 +102,7 @@ export async function signInWithOAuthProfile(provider: OAuthProvider, profile: O
         },
         ...(claimFromUnverified
           ? {
-              $unset: Object.fromEntries(['passwordHash', 'calendarTokenHash', ...otherLinks].map((f) => [f, ''])),
+              $unset: Object.fromEntries(['passwordHash', 'calendarTokenHash', 'discord', ...otherLinks].map((f) => [f, ''])),
               $inc: { sessionVersion: 1 },
             }
           : {}),

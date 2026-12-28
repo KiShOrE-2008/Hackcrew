@@ -17,7 +17,7 @@ import { Wordmark } from '@/components/Navbar';
 import { AndroidDownload } from '@/components/AndroidDownload';
 import { useStartDemo } from '@/components/DemoProgress';
 
-const GITHUB_URL = 'https://github.com/SoWmIyA-R-2007/Hackcrew';
+const GITHUB_URL = 'https://github.com/KiShOrE-2008/Hackcrew';
 
 /** Marks [data-reveal] elements visible as they scroll into view, once each */
 function useReveal() {

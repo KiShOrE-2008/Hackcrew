@@ -4,6 +4,7 @@ import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { hashToken } from '../tokens.js';
 import { notify } from '../push.js';
+import { plain, postUpdate } from '../discord.js';
 import { findByJoinCode, MAX_TEAM, newOperativeId, readJoinCode, TooManyCodes } from '../join-code.js';
 import { clientIp, tooMany } from '../rate-limit.js';
 import type { HackathonDoc, InviteDoc, UserDoc } from '../models.js';
@@ -73,6 +74,7 @@ async function announceJoined(hackathon: HackathonDoc, user: UserDoc) {
     body: `They are on the team for ${hackathon.title} now.`,
     url: `/dashboard/hackathons/${hackathon._id.toHexString()}`,
   });
+  await postUpdate(hackathon, `👋 **${plain(user.name)}** joined the team for ${plain(hackathon.title)}.`);
 }
 
 /** Joins with the team's code: in the place kept for them if they were also invited, or as a new teammate */

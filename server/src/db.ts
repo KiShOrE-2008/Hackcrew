@@ -31,6 +31,7 @@ async function ensureIndexes(db: Db) {
     db.collection<UserDoc>('users').createIndex({ googleId: 1 }, { unique: true, sparse: true }),
     db.collection<UserDoc>('users').createIndex({ githubId: 1 }, { unique: true, sparse: true }),
     db.collection<UserDoc>('users').createIndex({ handle: 1 }, { unique: true, sparse: true }),
+    db.collection<UserDoc>('users').createIndex({ 'discord.id': 1 }, { unique: true, sparse: true }),
     db.collection<HackathonDoc>('hackathons').createIndex({ ownerId: 1, createdAt: -1 }),
     db.collection<HackathonDoc>('hackathons').createIndex({ memberIds: 1 }),
     db.collection<HackathonDoc>('hackathons').createIndex({ 'joinLink.code': 1 }, { unique: true, sparse: true }),

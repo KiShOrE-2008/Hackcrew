@@ -2,6 +2,9 @@ import React, { useCallback, useState } from 'react';
 import { Copy, Download } from 'lucide-react';
 import { ProjectView } from '@/lib/types';
 import { projectWriteUp } from '@/lib/writeup';
+import { AiNote } from '@/components/AiNote';
+import { useAi } from '@/lib/useAi';
+import { api } from '@/lib/api';
 import { Modal } from './Modal';
 
 interface Props {
@@ -13,6 +16,27 @@ interface Props {
 /** A first draft of the submission write-up, from the project's own details, to edit and copy into Devpost */
 export const WriteUpDraft: React.FC<Props> = ({ project, onClose, onToast }) => {
   const [text, setText] = useState(() => projectWriteUp(project));
+  const { status, refresh } = useAi();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The text as this dialog last wrote it, to notice the person's own edits
+  const [written, setWritten] = useState(text);
+  const write = (draft: string) => {
+    setText(draft);
+    setWritten(draft);
+  };
+  const askAi = async () => {
+    if (text !== written && !confirm('Replace the text with an AI draft? Your changes to it are lost.')) return;
+    setBusy(true);
+    setError(null);
+    try {
+      write(projectWriteUp(project, await api.aiWriteUp(project.id)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That did not work. Try again.');
+    }
+    setBusy(false);
+    refresh();
+  };
   const close = useCallback(() => onClose(), [onClose]);
 
   const copy = async () => {
@@ -39,10 +63,18 @@ export const WriteUpDraft: React.FC<Props> = ({ project, onClose, onToast }) => 
           Put together from this project's pitch, description, tech stack, finished cards, milestones, team and links.
           Fill in the parts in [brackets], then paste it into Devpost or your submission form.
         </p>
+        <AiNote
+          status={status}
+          label="Draft it with AI"
+          sends="the project's name, pitch, description, tech stack, milestones and card titles"
+          busy={busy}
+          error={error}
+          onAsk={askAi}
+        />
         <label htmlFor="writeup" className="sr-only">
           Write-up
         </label>
-        <textarea id="writeup" rows={18} value={text} onChange={(e) => setText(e.target.value)} className="field font-mono text-xs resize-y" />
+        <textarea id="writeup" rows={18} value={text} readOnly={busy} onChange={(e) => setText(e.target.value)} className="field font-mono text-xs resize-y" />
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={copy} className="btn btn-primary">
             <Copy className="w-4 h-4" />
@@ -52,7 +84,7 @@ export const WriteUpDraft: React.FC<Props> = ({ project, onClose, onToast }) => 
             <Download className="w-4 h-4" />
             Download .md
           </button>
-          <button type="button" onClick={() => setText(projectWriteUp(project))} className="btn btn-ghost">
+          <button type="button" disabled={busy} onClick={() => write(projectWriteUp(project))} className="btn btn-ghost">
             Start again
           </button>
         </div>

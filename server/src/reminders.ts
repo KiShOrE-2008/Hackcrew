@@ -3,6 +3,8 @@ import { reminderEmail } from './emails.js';
 import { isDeliverable, sendMail } from './mailer.js';
 import { DEFAULT_REMINDERS } from './models.js';
 import { notify } from './push.js';
+import { moment, plain, postUpdate } from './discord.js';
+import { openTasksText } from './whats-next.js';
 import { sendActivityNudges } from './nudges.js';
 import { sendEventReminders } from './event-reminders.js';
 
@@ -53,7 +55,8 @@ export async function sendDueReminders(now = new Date()) {
       url: `/dashboard/hackathons/${h._id.toHexString()}`,
       tag: `deadline-${h._id.toHexString()}`,
     });
-    if (emailed || pushed > 0) sent++;
+    const posted = await postUpdate(h, `⏰ **${plain(h.title)}** is due ${days <= 1 ? 'tomorrow' : `in ${days} days`}: ${moment(deadline)}, ${openTasksText(open)}.`);
+    if (emailed || pushed > 0 || posted) sent++;
   }
   return { checked: candidates.length, sent };
 }

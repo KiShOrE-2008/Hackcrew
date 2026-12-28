@@ -4,12 +4,17 @@
  * Needs a MongoDB: `npm run db`, or set E2E_MONGODB_URI. Browsers: `npx playwright install` once.
  */
 import { defineConfig, devices } from '@playwright/test';
+import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 
 // Another E2E_PORT gives a second run its own servers, database and output, so browsers can be tested side by side
 const PORT = Number(process.env.E2E_PORT) || 5199;
 const API_PORT = PORT - 1000;
 const SUFFIX = PORT === 5199 ? '' : `_${PORT}`;
 process.env.E2E_MONGODB_DB = `hackcrew_e2e${SUFFIX}`;
+
+// The key the stand-in Discord in e2e/features.spec.ts signs commands with; test workers get the same one
+process.env.E2E_DISCORD_KEY ??= generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
+const discordPublicKey = createPublicKey(process.env.E2E_DISCORD_KEY).export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
 
 export default defineConfig({
   testDir: 'e2e',
@@ -48,6 +53,13 @@ export default defineConfig({
       // A stand-in GitHub that e2e/features.spec.ts starts; nothing reaches the real GitHub during tests
       GITHUB_API_URL: `http://127.0.0.1:${API_PORT - 1}`,
       GITHUB_TOKEN: '',
+      // Stand-ins for Discord and Groq, started there too
+      TELEGRAM_BOT_TOKEN: '',
+      DISCORD_BOT_TOKEN: 'e2e-bot-token',
+      DISCORD_PUBLIC_KEY: discordPublicKey,
+      DISCORD_API_URL: `http://127.0.0.1:${API_PORT - 2}`,
+      GROQ_API_KEY: 'e2e-groq-key',
+      GROQ_API_URL: `http://127.0.0.1:${API_PORT - 3}`,
       // The submission check opens links on a stand-in site that e2e/features.spec.ts starts
       LINK_CHECK_ALLOW_LOCAL: 'true',
     },

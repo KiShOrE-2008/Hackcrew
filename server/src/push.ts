@@ -23,7 +23,8 @@ export const topicOn = (prefs: Partial<Record<string, boolean>> | undefined, top
   OPT_IN_TOPICS.has(topic) ? prefs?.[topic] === true : prefs?.[topic] !== false;
 
 export interface PushMessage {
-  topic: PushTopic;
+  // 'app' is news about the Android app itself, which has no switch of its own
+  topic: PushTopic | 'app';
   title: string;
   body: string;
   // The page that opens when the notification is tapped
@@ -42,6 +43,10 @@ export interface PushDeviceDoc {
   keys?: { p256dh: string; auth: string };
   // "Chrome on Android", for the list of devices in settings
   label: string;
+  // Android app only: its version; missing until the app is opened once after versions began to be recorded
+  appVersion?: string;
+  // The published version this phone was last told about, so nobody is told twice
+  updateNotifiedFor?: string;
   createdAt: Date;
   lastSentAt?: Date;
 }
@@ -155,6 +160,21 @@ async function sendFcm(device: PushDeviceDoc, message: PushMessage): Promise<'se
 
 // --- Sending ---------------------------------------------------------------------------------------------------
 
+/** Sends to these devices, forgets those that are gone, and returns the ids of those it reached */
+async function deliver(devices: PushDeviceDoc[], message: PushMessage): Promise<ObjectId[]> {
+  const { pushDevices } = await collections();
+  const results = await Promise.all(
+    devices.map((d) => (d.kind === 'web' ? sendWeb(d, message) : d.kind === 'fcm' ? sendFcm(d, message) : sendTelegram(d.key, message)))
+  );
+  const gone = devices.filter((_, i) => results[i] === 'gone').map((d) => d._id);
+  const sent = devices.filter((_, i) => results[i] === 'sent').map((d) => d._id);
+  await Promise.all([
+    gone.length ? pushDevices.deleteMany({ _id: { $in: gone } }) : null,
+    sent.length ? pushDevices.updateMany({ _id: { $in: sent } }, { $set: { lastSentAt: new Date() } }) : null,
+  ]);
+  return sent;
+}
+
 /**
  * Sends a notification to everyone listed, on every device they turned notifications on, unless they switched
  * that topic off. Returns how many devices it reached. Never throws
@@ -171,7 +191,7 @@ export async function notify(userIds: ObjectId[], message: PushMessage, options:
           _id: { $in: userIds },
           ...(options.ignorePrefs
             ? {}
-            : { [`notificationPrefs.${message.topic}`]: OPT_IN_TOPICS.has(message.topic) ? true : { $ne: false } }),
+            : { [`notificationPrefs.${message.topic}`]: OPT_IN_TOPICS.has(message.topic as PushTopic) ? true : { $ne: false } }),
         },
         { projection: { _id: 1 } }
       )
@@ -180,18 +200,50 @@ export async function notify(userIds: ObjectId[], message: PushMessage, options:
     const devices = await pushDevices
       .find({ userId: { $in: wanted.map((u) => u._id) }, kind: { $in: kinds } })
       .toArray();
-    const results = await Promise.all(devices.map((d) => (d.kind === 'web' ? sendWeb(d, message) : d.kind === 'fcm' ? sendFcm(d, message) : sendTelegram(d.key, message))));
-    const gone = devices.filter((_, i) => results[i] === 'gone').map((d) => d._id);
-    const sent = devices.filter((_, i) => results[i] === 'sent').map((d) => d._id);
-    await Promise.all([
-      gone.length ? pushDevices.deleteMany({ _id: { $in: gone } }) : null,
-      sent.length ? pushDevices.updateMany({ _id: { $in: sent } }, { $set: { lastSentAt: new Date() } }) : null,
-    ]);
-    return sent.length;
+    return (await deliver(devices, message)).length;
   } catch (err) {
     console.error('Could not send notifications:', err instanceof Error ? err.message : err);
     return 0;
   }
+}
+
+// Phones whose app is not the published version. One that never said its version is most likely an old one
+const oldApps = (version: string) => ({ kind: 'fcm' as const, appVersion: { $ne: version } });
+
+/** How many phones with an older app are still to be told about this version, and how many were */
+export async function oldAppCounts(version: string) {
+  const { pushDevices } = await collections();
+  const [waiting, notified] = await Promise.all([
+    pushDevices.countDocuments({ ...oldApps(version), updateNotifiedFor: { $ne: version } }),
+    pushDevices.countDocuments({ kind: 'fcm', updateNotifiedFor: version }),
+  ]);
+  return { waiting, notified };
+}
+
+// Small batches, few enough for one request on Vercel; the admin page says when some are left
+const BATCH = 50;
+const BATCHES = 4;
+
+/** Tells phones with an older app, once per version, that a new one is ready. The app then shows its own steps */
+export async function notifyOldApps(version: string): Promise<number> {
+  const { pushDevices } = await collections();
+  const devices = await pushDevices
+    .find({ ...oldApps(version), updateNotifiedFor: { $ne: version } })
+    .limit(BATCH * BATCHES)
+    .toArray();
+  let total = 0;
+  for (let i = 0; i < devices.length; i += BATCH) {
+    const sent = await deliver(devices.slice(i, i + BATCH), {
+      topic: 'app',
+      title: 'Update your Hackcrew app',
+      body: `Version ${version} is ready. Tap to see how to install it.`,
+      url: '/dashboard?update=app',
+      tag: 'app-update',
+    });
+    if (sent.length) await pushDevices.updateMany({ _id: { $in: sent } }, { $set: { updateNotifiedFor: version } });
+    total += sent.length;
+  }
+  return total;
 }
 
 /** notify() for one person, by id */

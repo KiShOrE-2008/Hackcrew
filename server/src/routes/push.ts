@@ -20,7 +20,7 @@ const deviceSchema = z.discriminatedUnion('kind', [
       keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
     }),
   }),
-  z.object({ kind: z.literal('fcm'), token: z.string().min(20).max(4096) }),
+  z.object({ kind: z.literal('fcm'), token: z.string().min(20).max(4096), appVersion: z.string().regex(/^\d+(\.\d+){0,3}$/).optional() }),
 ]);
 
 const prefsSchema = z
@@ -75,6 +75,7 @@ pushRouter.post('/devices', async (req, res) => {
         kind: parsed.data.kind,
         label,
         ...(parsed.data.kind === 'web' ? { keys: parsed.data.subscription.keys } : {}),
+        ...(parsed.data.kind === 'fcm' && parsed.data.appVersion ? { appVersion: parsed.data.appVersion } : {}),
       },
       $setOnInsert: { _id: new ObjectId(), key, createdAt: new Date() },
     },

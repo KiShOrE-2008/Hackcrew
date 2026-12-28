@@ -24,6 +24,8 @@ Keep every hackathon you have registered for in one place. Hackcrew puts all you
 - **Notifications**: worked out from your data: deadlines in the coming week, deadlines missed, upcoming key dates, your tasks and project cards that are due, cards someone assigned to you, milestones coming up, being added to a project, and teammates joining.
 - **Device notifications**: deadlines, invitations, teammates joining, friend requests and cards assigned to you arrive on your phone or computer even when Hackcrew is closed, in browsers and in the Android app. Each kind can be switched off. See [Notifications](#notifications).
 - **Telegram bot**: connect a chat to get the same notifications in Telegram and ask it `/deadlines` or `/tasks`. See [Telegram bot](#telegram-bot).
+- **Discord bot**: post a hackathon's deadline reminders, finished tasks and new teammates in a channel, and ask the bot `/deadlines` or `/tasks`. See [Discord bot](#discord-bot).
+- **AI helpers**: tasks from the problem statement, a write-up draft and pitch practice questions, only when someone presses the button. See [AI helpers](#ai-helpers).
 - **Activity heatmap and public profile**: your profile page shows a year-long heatmap of the days you were taking part in hackathons. You can turn on a public profile at `/u/<your-name>` and share the link: anyone can open it without an account and see the heatmap and the hackathons you choose, with your team role, position (team lead or member), result and prize. See [Public profiles](#public-profiles).
 - **Usernames**: every account has a unique username (like `@kishore-k-v`), chosen at sign-up or made from the name. Sign in with it instead of your email; teammates see it on the team list; it is your public profile address. Change it under **Profile → Details**.
 - **Friends**: add friends by username (they accept or decline), then invite them to any of your teams or projects with one click. You can also invite anyone by typing their username in a Team or People panel: friends get the invitation straight away, anyone else gets a friend request first and the invitation once they accept. Their email is never shown to the team.
@@ -57,7 +59,7 @@ You need Node.js 22.22 or newer (required by React Router 8) and a MongoDB datab
 1. Get the code and install dependencies:
 
    ```bash
-   git clone https://github.com/SoWmIyA-R-2007/Hackcrew.git
+   git clone https://github.com/KiShOrE-2008/Hackcrew.git
    cd Hackcrew
    npm install
    ```
@@ -107,6 +109,9 @@ All variables live in the root `.env.local` and are read only by the server (`se
 | `BREVO_API_URL` | No | Brevo API address. Default `https://api.brevo.com/v3`; only change it for tests. |
 | `REMINDER_INTERVAL_MINUTES` | No | How often the server checks for reminder emails to send. Default `15`; `0` turns the built-in check off. |
 | `TELEGRAM_BOT_TOKEN` | No | Turns on the Telegram bot. See [Telegram bot](#telegram-bot). |
+| `DISCORD_BOT_TOKEN`, `DISCORD_PUBLIC_KEY` | No | Turn on the Discord bot. See [Discord bot](#discord-bot). |
+| `GROQ_API_KEY` | No | Turns on the AI helpers. See [AI helpers](#ai-helpers). |
+| `GROQ_MODELS` | No | Groq models to use, in order; the second is tried when the first fails or is at its limit. Default `openai/gpt-oss-120b,openai/gpt-oss-20b`. |
 | `CRON_SECRET` | No | Lets a scheduled job call `POST /api/cron/reminders` (see [Deploying](#deploying)). |
 | `GITHUB_TOKEN` | No | GitHub token used to read project repositories. Without it the server can make 60 GitHub requests an hour; with it, 5,000. It needs no scopes. |
 | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | No | Turn on picking repositories from a connected GitHub, private ones included. See [GitHub repositories](#github-repositories). |
@@ -315,6 +320,24 @@ There is nothing else to register: the first time someone connects, the server p
 
 The code is in `server/src/telegram.ts` (calls to Telegram) and `server/src/telegram-bot.ts` (commands). A chat is stored as a device in `push_devices`, one per account. The connecting link works once, for 15 minutes. Groups are refused, because one person's tasks would be shown to everyone.
 
+### Discord bot
+
+The team lead connects a channel from the hackathon's page (**Discord → Connect a channel**), and people link their own account under **Profile → Notifications**. Both give a one-time code to send the bot with `/connect` or `/link`. The bot cannot read messages; answers to `/deadlines` and `/tasks` are only shown to whoever asked.
+
+1. On [discord.com/developers/applications](https://discord.com/developers/applications), choose **New Application** and name it Hackcrew.
+2. Under **General Information**, copy the **Public Key** into `DISCORD_PUBLIC_KEY`.
+3. Under **Bot**, choose **Reset Token** and copy the token into `DISCORD_BOT_TOKEN`. It is secret: whoever has it controls the bot. Leave **Public Bot** on, or only you can add it to servers.
+4. Set both in Vercel and redeploy.
+
+Leave **Interactions Endpoint URL** empty: the first time someone asks for a code, the server registers the commands and points Discord at `/api/discord/interactions`. Discord can only reach a public https address, so commands do not work on localhost. The code is in `server/src/discord.ts` (calls to Discord, channel updates) and `server/src/discord-bot.ts` (commands).
+
+### AI helpers
+
+1. On [console.groq.com/keys](https://console.groq.com/keys), create an API key.
+2. Set it as `GROQ_API_KEY` in Vercel and redeploy.
+
+Groq's free plan has a small daily limit for the whole site, listed on your [limits page](https://console.groq.com/settings/limits). Each person gets 10 answers a day, and demo accounts none. The versions without AI keep working when the limit is reached. People's names, email addresses, chat, commits and links are never added to what is sent; email addresses typed into a description are removed. The code is in `server/src/groq.ts` and `server/src/routes/ai.ts`.
+
 ## Rate limits
 
 Limits that protect accounts are counted in MongoDB (the `rate_limits` collection, cleaned up automatically), so they still apply after the server restarts or wakes from sleep. Anyone over a limit gets a `429` answer with a `Retry-After` header, and the app says how long to wait, for example "Too many failed sign-in attempts. Try again in 14 minutes."
@@ -476,7 +499,11 @@ To publish a new version:
    `android:publish` copies the APK to `client/public/download/hackcrew.apk` with `hackcrew.json` (version, size, date) next to it, and refuses a build that does not open an `https` site.
 3. Commit both files and deploy. The download is served with the Android package type, is never cached by the app's offline support, and is checked for a newer build on every download.
 
-The published APK is signed with the release key (next section). Updates install over the old app only when they are signed with the same key. Version 1.2 and older were signed with a debug key, so people who have one of those uninstall it once before installing 1.3 or newer. Each version adds a few MB to the git history; for many versions, attaching the APK to a GitHub release is lighter.
+The published APK is signed with the release key (next section). Updates install over the old app only when they are signed with the same key. Version 1.2 and older were signed with a debug key, so people who have one of those uninstall it once before installing 1.3 or newer.
+
+**Telling people with an older app.** The app loads its pages from the site, so once a new version is deployed, older apps show a notice with the steps for that phone: a normal update from 1.3 or newer, a reinstall from 1.2 or older. To reach people who have not opened the app, press **Notify older apps** on the admin page (`/admin`, for accounts in `ADMIN_EMAILS`). It goes to phones with notifications on, once per version.
+
+Each version adds a few MB to the git history; for many versions, attaching the APK to a GitHub release is lighter.
 
 ### The signing key
 
@@ -627,6 +654,11 @@ All endpoints are under `/api`, take and return JSON, and report problems as `{ 
 | `POST` | `/api/cron/reminders` | Send due reminder emails. Needs `Authorization: Bearer <CRON_SECRET>`. |
 | `POST` | `/api/telegram/link` | A one-time link that connects a Telegram chat to your account. |
 | `POST` | `/api/telegram/webhook` | Where Telegram delivers messages; needs the secret header set when the webhook was registered. |
+| `GET`, `POST`, `DELETE` | `/api/discord`, `/api/discord/link` | Your linked Discord account: see it, get a code, unlink it. |
+| `GET`, `POST`, `DELETE` | `/api/hackathons/:id/discord` | The hackathon's Discord channel: see it, get a code (team lead), disconnect it (team lead). |
+| `POST` | `/api/discord/interactions` | Where Discord sends commands; needs Discord's signature. |
+| `GET` | `/api/ai` | Whether the AI helpers are on, and how many answers you have left today. |
+| `POST` | `/api/ai/tasks/:hackathonId`, `/api/ai/write-up/:projectId`, `/api/ai/questions/:projectId` | An AI suggestion; nothing is saved. |
 | `GET` | `/api/profile/me` | Your profile settings and every hackathon you are on, with which ones are hidden. |
 | `PATCH` | `/api/profile/me` | Change `isPublic`, `handle`, `bio`, `hiddenHackathonIds`, `shownProjectIds` or `links` (platform id to username or URL; empty string removes). |
 | `GET` | `/api/friends` | Your friends and pending requests either way. |

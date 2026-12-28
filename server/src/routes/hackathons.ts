@@ -19,6 +19,7 @@ import { isDeliverable, sendMail } from '../mailer.js';
 import { hashToken, newRawToken } from '../tokens.js';
 import { areFriends, sendFriendRequest } from './friends.js';
 import { notifyUser } from '../push.js';
+import { postFinishedTasks } from '../discord.js';
 import type { MyTask, TaskView } from '../../../client/src/lib/types.js';
 import { teamActivityOf } from '../activity.js';
 import { syncListing } from './events.js';
@@ -403,6 +404,7 @@ hackathonsRouter.put('/:id', async (req, res) => {
   await deleteItemData(doc._id, current.tasks.filter((t) => !left.has(t.id)).map((t) => t.id));
   // Only the team lead's edits change what the Discover page shows
   if (doc.ownerId.equals(currentUserId(res))) await syncListing(doc);
+  await postFinishedTasks(doc, current.tasks, currentUserId(res));
   res.json({ hackathon: await fullView(doc, currentUserId(res)) });
 });
 
@@ -435,6 +437,7 @@ hackathonsRouter.patch('/:id/tasks/:taskId', async (req, res) => {
       { returnDocument: 'after' }
     );
     if (doc) {
+      await postFinishedTasks(doc, current.tasks, currentUserId(res));
       res.json({ hackathon: await fullView(doc, currentUserId(res)) });
       return;
     }

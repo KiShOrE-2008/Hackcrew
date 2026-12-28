@@ -7,6 +7,9 @@ import { ObjectId } from 'mongodb';
 import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { isAdmin } from '../models.js';
+import { notifyOldApps, oldAppCounts, pushReady } from '../push.js';
+// Written by `npm run android:publish`, and deployed together with the APK it describes
+import published from '../../../client/public/download/hackcrew.json' with { type: 'json' };
 
 export const adminRouter = Router();
 adminRouter.use(requireUser('Not signed in'));
@@ -50,6 +53,23 @@ adminRouter.get('/overview', async (_req, res) => {
     return { day, count: byDay.get(day) ?? 0 };
   });
   res.json({ accounts, demoAccounts: demos, hackathons: hackathonCount, projects: projectCount, listings, signups });
+});
+
+// Phones with an older Android app than the published one
+const appUpdate = async () => ({ version: published.version, ready: pushReady().fcm, ...(await oldAppCounts(published.version)) });
+
+adminRouter.get('/app-update', async (_req, res) => {
+  res.json(await appUpdate());
+});
+
+// Tell them; each phone is told once per version
+adminRouter.post('/app-update', async (_req, res) => {
+  if (!pushReady().fcm) {
+    res.status(503).json({ error: 'Phone notifications are not set up on this server yet.' });
+    return;
+  }
+  const sent = await notifyOldApps(published.version);
+  res.json({ ...(await appUpdate()), sent });
 });
 
 // Reported Discover listings, most reported first

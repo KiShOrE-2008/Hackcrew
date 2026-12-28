@@ -3,16 +3,20 @@ import { Navbar } from '@/components/Navbar';
 import { InlineError } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
 import { ToastContainer } from '@/components/ToastContainer';
-import { api, type AdminOverview, type AdminReport } from '@/lib/api';
+import { api, type AdminAppUpdate, type AdminOverview, type AdminReport } from '@/lib/api';
 import { ToastMessage } from '@/lib/types';
 import { formatDate, generateId } from '@/lib/utils';
 
 const REASON: Record<string, string> = { spam: 'Spam', wrong: 'Wrong details', other: 'Something else' };
 
+const phones = (n: number) => `${n} ${n === 1 ? 'phone' : 'phones'}`;
+
 /** For whoever runs the site: sign-ups and totals, and the reported Discover listings */
 export default function AdminPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [reports, setReports] = useState<AdminReport[] | null>(null);
+  const [appUpdate, setAppUpdate] = useState<AdminAppUpdate | null>(null);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -20,8 +24,9 @@ export default function AdminPage() {
     setToasts((prev) => [...prev, { id: generateId(), title, message, type }]);
 
   useEffect(() => {
-    Promise.all([api.adminOverview(), api.adminReports()])
-      .then(([o, r]) => {
+    Promise.all([api.adminOverview(), api.adminReports(), api.adminAppUpdate()])
+      .then(([o, r, u]) => {
+        setAppUpdate(u);
         setOverview(o);
         setReports(r);
         setError(null);
@@ -41,6 +46,21 @@ export default function AdminPage() {
     }
   };
 
+  const notifyOldApps = async () => {
+    if (!appUpdate || !confirm(`Send a notification to ${phones(appUpdate.waiting)} about version ${appUpdate.version}?`)) return;
+    setSending(true);
+    try {
+      const { sent, ...now } = await api.adminNotifyOldApps();
+      setAppUpdate(now);
+      if (sent) addToast('Notification sent', `It reached ${phones(sent)}.`);
+      else addToast('Nothing was sent', 'No phone could be reached. Those that uninstalled the app were taken off the list.', 'alert');
+    } catch (err) {
+      addToast('Could not send it', err instanceof Error ? err.message : 'Please try again.', 'alert');
+    } finally {
+      setSending(false);
+    }
+  };
+
   const max = Math.max(1, ...(overview?.signups ?? []).map((d) => d.count));
   const last7 = (overview?.signups ?? []).slice(-7).reduce((n, d) => n + d.count, 0);
   const last30 = (overview?.signups ?? []).reduce((n, d) => n + d.count, 0);
@@ -52,7 +72,7 @@ export default function AdminPage() {
         <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">Admin</h1>
         {error ? (
           <InlineError error={error} what="the admin page" onRetry={() => setAttempt((n) => n + 1)} />
-        ) : !overview || !reports ? (
+        ) : !overview || !reports || !appUpdate ? (
           <PageSkeleton layout="list" label="Loading the admin page" />
         ) : (
           <>
@@ -91,6 +111,23 @@ export default function AdminPage() {
                   />
                 ))}
               </div>
+            </section>
+
+            <section aria-labelledby="app-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
+              <h2 id="app-heading" className="font-display text-lg font-semibold">
+                Android app {appUpdate.version}
+              </h2>
+              <p className="mt-1 text-sm text-ink-2">
+                {!appUpdate.ready
+                  ? 'Phone notifications are not set up on this server, so older apps only see the notice when they are opened.'
+                  : `${phones(appUpdate.waiting)} with an older app still to notify, ${appUpdate.notified} notified.`}{' '}
+                {appUpdate.ready && 'Phones with notifications off see a notice when the app is opened.'}
+              </p>
+              {appUpdate.ready && appUpdate.waiting > 0 && (
+                <button type="button" onClick={notifyOldApps} disabled={sending} className="btn btn-primary text-sm mt-4">
+                  {sending ? 'Sending…' : 'Notify older apps'}
+                </button>
+              )}
             </section>
 
             <section aria-labelledby="reports-heading" className="bg-surface border border-rule rounded-2xl">

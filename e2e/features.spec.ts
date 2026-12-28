@@ -5,6 +5,7 @@
  */
 import { expect, test, type APIRequestContext, type BrowserContextOptions, type Page } from '@playwright/test';
 import { MongoClient, ObjectId } from 'mongodb';
+import { sign } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 
 const MONGODB_URI = process.env.E2E_MONGODB_URI || 'mongodb://127.0.0.1:27017';
@@ -47,6 +48,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
         $unset: { expiresAt: '' },
       }
     );
+    await db.collection('hackathons').updateMany({ ownerId: _id }, { $unset: { expiresAt: '' } });
     const now = Date.now();
     const commitLog = Array.from({ length: 5 }, (_, i) => ({ sha: `e2e${i}`, githubId: GITHUB_ID, at: new Date(now - i * 86_400_000).toISOString() }));
     await db
@@ -888,4 +890,128 @@ test('a hackathon is added with three fields, and its page lists what is left to
 
   await listed.api.delete(`/api/hackathons/${page.url().split('/').pop()}`);
   await context.close();
+});
+
+/** A stand-in service: answers every request with what `reply` returns for its path and body */
+async function standIn(port: number, reply: (path: string, body: any) => unknown) {
+  const seen: { path: string; body: any }[] = [];
+  const service = createServer((req, res) => {
+    let text = '';
+    req.on('data', (d) => (text += d));
+    req.on('end', () => {
+      const body = text ? JSON.parse(text) : null;
+      seen.push({ path: req.url!, body });
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(reply(req.url!, body)));
+    });
+  });
+  await new Promise<void>((r) => service.listen(port, '127.0.0.1', r));
+  return {
+    seen,
+    close: () => {
+      service.closeAllConnections();
+      service.close();
+    },
+  };
+}
+
+const apiPort = (baseURL: string) => Number(new URL(baseURL).port) - 1000;
+const noSideways = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+test('a Discord channel and account are connected with codes, and finished tasks are posted', async ({ browser, baseURL, request }) => {
+  const discord = await standIn(apiPort(baseURL!) - 2, (path) => (path === '/applications/@me' ? { id: '500', interactions_endpoint_url: null } : {}));
+  const context = await browser.newContext({ storageState: listed.storageState });
+  const page = await context.newPage();
+  const command = (name: string, code: string) => {
+    const body = JSON.stringify({
+      id: '900', application_id: '500', type: 2, token: 't', guild_id: '700', channel: { id: '800', name: 'hack-team' },
+      member: { user: { id: String(GITHUB_ID), username: 'asha.dev' } }, data: { name, options: [{ name: 'code', value: code }] },
+    });
+    const at = String(Math.floor(Date.now() / 1000));
+    return request.post('/api/discord/interactions', {
+      headers: { 'content-type': 'application/json', 'x-signature-timestamp': at, 'x-signature-ed25519': sign(null, Buffer.from(at + body), process.env.E2E_DISCORD_KEY!).toString('hex') },
+      data: Buffer.from(body),
+    });
+  };
+  try {
+    await page.goto(`/dashboard/hackathons/${listed.hackathons.find((h) => h.status === 'in_progress')!.id}`);
+    const panel = page.getByRole('region', { name: 'Discord' });
+    await panel.getByRole('button', { name: 'Connect a channel' }).click();
+    await expect(panel.getByRole('link', { name: 'Add the bot to your server' })).toHaveAttribute('href', /discord\.com\/oauth2\/authorize\?client_id=500/);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await noSideways(page);
+    await panel.scrollIntoViewIfNeeded();
+    await panel.screenshot({ path: 'test-results/screens/discord-steps-320.png' });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect((await command('connect', await panel.locator('code.select-all').innerText())).status()).toBe(200);
+    // The page notices by itself
+    await expect(panel).toContainText('#hack-team');
+    await panel.screenshot({ path: 'test-results/screens/discord-connected.png' });
+
+    const tasks = page.getByRole('region', { name: 'Tasks', exact: true });
+    // The row itself, as people click it: the checkbox is visually hidden
+    await tasks.locator('label').filter({ has: page.getByRole('checkbox', { checked: false }) }).first().click();
+    await expect.poll(() => discord.seen.filter((r) => r.path === '/channels/800/messages').at(-1)?.body.content).toContain('finished');
+
+    await page.goto('/profile?section=notifications');
+    await page.getByRole('button', { name: 'Link Discord' }).click();
+    const code = page.locator('code.select-all');
+    expect((await command('link', await code.innerText())).status()).toBe(200);
+    await expect(page.getByText('Linked to asha.dev.')).toBeVisible();
+    await page.getByRole('button', { name: 'Unlink' }).click();
+    await expect(page.getByRole('button', { name: 'Link Discord' })).toBeVisible();
+  } finally {
+    discord.close();
+    await context.close();
+  }
+});
+
+test('AI suggests tasks, drafts the write-up and asks practice questions, only when asked', async ({ browser, baseURL }) => {
+  const answers: Record<string, unknown> = {
+    tasks: { tasks: [{ title: 'Build the clinic triage screen', size: 'large', phase: 'build', reason: 'Named in the statement' }] },
+    write_up: { inspiration: '[Why did you choose this?]', whatItDoes: 'It sorts patients by urgency.', howWeBuiltIt: 'With React.', challenges: '[What was hard?]', accomplishments: 'It works.', whatsNext: 'More clinics.' },
+    questions: { questions: [{ question: 'Who would pay for this?', why: 'To see the need.', tip: 'Name one real user.' }] },
+  };
+  const groq = await standIn(apiPort(baseURL!) - 3, (_path, body) => ({ choices: [{ message: { content: JSON.stringify(answers[body.response_format.json_schema.name]) } }] }));
+  const context = await browser.newContext({ storageState: listed.storageState });
+  const page = await context.newPage();
+  try {
+    await page.goto(`/dashboard/hackathons/${listed.hackathons.find((h) => h.status === 'in_progress')!.id}`);
+    await page.getByRole('button', { name: 'Suggest or copy tasks' }).click();
+    await expect(page.getByText('to Groq, an outside AI service')).toBeVisible();
+    expect(groq.seen).toHaveLength(0);
+    await page.getByRole('button', { name: 'Suggest with AI' }).click();
+    await expect(page.getByText('Suggested by AI from your problem statement.')).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 700 });
+    await noSideways(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole('region', { name: 'Tasks', exact: true }).screenshot({ path: 'test-results/screens/ai-tasks.png' });
+    await page.getByRole('button', { name: 'Add 1 task' }).click();
+    await expect(page.getByText('Build the clinic triage screen').first()).toBeVisible();
+
+    await page.goto(`/projects/${listed.projectId}`);
+    await page.getByRole('button', { name: 'Write-up' }).click();
+    await page.getByRole('button', { name: 'Draft it with AI' }).click();
+    await expect(page.getByLabel('Write-up', { exact: true })).toHaveValue(/It sorts patients by urgency\.[\s\S]*## Team/);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Practice' }).click();
+    await page.getByRole('button', { name: 'Get questions' }).click();
+    await expect(page.getByText('Who would pay for this?')).toBeVisible();
+    await expect(page.getByText('Name one real user.')).toBeHidden();
+    await page.getByText('Show the tip').click();
+    await expect(page.getByText('Name one real user.')).toBeVisible();
+    await page.screenshot({ path: 'test-results/screens/ai-questions.png' });
+  } finally {
+    groq.close();
+    await context.close();
+  }
+
+  // A demo account is not offered any of it
+  const demo = await browser.newContext({ storageState: viewer.storageState });
+  const demoPage = await demo.newPage();
+  await demoPage.goto(`/projects/${viewer.projectId}`);
+  await demoPage.getByRole('button', { name: 'Write-up' }).click();
+  await expect(demoPage.getByLabel('Write-up', { exact: true })).toBeVisible();
+  await expect(demoPage.getByRole('button', { name: 'Draft it with AI' })).toBeHidden();
+  await demo.close();
 });

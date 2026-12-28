@@ -65,6 +65,12 @@ export async function check(limit: Limit, id: string): Promise<LimitResult> {
   return result(doc && { ...doc, count: doc.count + 1 }, limit.max);
 }
 
+/** Takes back one counted action that came to nothing */
+export async function giveBack(limit: Limit, id: string) {
+  const { rateLimits } = await collections();
+  await rateLimits.updateOne({ _id: `${limit.name}:${id}`, count: { $gt: 0 } }, { $inc: { count: -1 } });
+}
+
 export async function clear(limit: Limit, id: string) {
   const { rateLimits } = await collections();
   await rateLimits.deleteOne({ _id: `${limit.name}:${id}` });

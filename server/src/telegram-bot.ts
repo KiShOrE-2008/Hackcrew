@@ -8,13 +8,11 @@ import { z } from 'zod';
 import { collections } from './db.js';
 import { env } from './env.js';
 import { escapeHtml } from './mailer.js';
-import { accessFilter } from './models.js';
 import { hit } from './rate-limit.js';
 import { chatKey, messageFields, telegram, TelegramError, type TelegramReply } from './telegram.js';
 import { consumeToken } from './tokens.js';
+import { deadlinesOf, MAX_LINES, openTasksOf, openTasksText, relative } from './whats-next.js';
 
-const DAY = 24 * 60 * 60 * 1000;
-const MAX_LINES = 10;
 const CHAT_LIMIT = { name: 'telegram-chat', max: 30, windowMs: 60 * 1000 };
 
 const updateSchema = z.object({
@@ -39,15 +37,6 @@ const NOT_CONNECTED: TelegramReply = {
 };
 
 const clip = (text: string) => escapeHtml(text.length > 80 ? `${text.slice(0, 79)}…` : text);
-
-/** "in 3 days", "in 5 hours", "2 days late"; days left round up, as in the reminders */
-function relative(iso: string, now: number) {
-  const diff = new Date(iso).getTime() - now;
-  const abs = Math.abs(diff);
-  const [n, unit] = abs >= DAY ? [diff > 0 ? Math.ceil(abs / DAY) : Math.floor(abs / DAY), 'day'] : [Math.max(1, Math.round(abs / (60 * 60 * 1000))), 'hour'];
-  const text = `${n} ${unit}${n === 1 ? '' : 's'}`;
-  return diff < 0 ? `${text} late` : `in ${text}`;
-}
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC';
@@ -78,51 +67,18 @@ async function connect(token: string, message: Message): Promise<TelegramReply> 
 }
 
 async function deadlines(userId: ObjectId, now: number): Promise<TelegramReply> {
-  const { hackathons } = await collections();
-  const docs = await hackathons
-    .find(
-      { ...accessFilter(userId), status: { $in: ['not_started', 'in_progress'] }, submissionDeadline: { $ne: null } },
-      { projection: { title: 1, submissionDeadline: 1, tasks: 1 } }
-    )
-    .toArray();
   const button = { label: 'Open hackathons', path: '/dashboard' };
-  // Upcoming first, soonest at the top; missed deadlines after them, latest first
-  const time = (h: (typeof docs)[number]) => new Date(h.submissionDeadline!).getTime();
-  const upcoming = docs.filter((h) => time(h) >= now).sort((a, b) => time(a) - time(b));
-  const missed = docs.filter((h) => time(h) < now).sort((a, b) => time(b) - time(a));
-  const all = [...upcoming, ...missed];
+  const all = await deadlinesOf(userId, now);
   if (all.length === 0) return { html: 'No deadlines waiting. Enjoy the calm.', button };
-  const lines = all.slice(0, MAX_LINES).map((h) => {
-    const open = (h.tasks ?? []).filter((t) => !t.completed).length;
-    return `<b>${clip(h.title)}</b>: ${relative(h.submissionDeadline!, now)}\n${when(h.submissionDeadline!)}, ${
-      open ? `${open} ${open === 1 ? 'task' : 'tasks'} open` : 'no open tasks'
-    }`;
-  });
+  const lines = all
+    .slice(0, MAX_LINES)
+    .map((h) => `<b>${clip(h.title)}</b>: ${relative(h.deadline, now)}\n${when(h.deadline)}, ${openTasksText(h.open)}`);
   return { html: lines.join('\n\n') + more(all.length), button };
 }
 
 async function tasks(userId: ObjectId, now: number): Promise<TelegramReply> {
-  const me = userId.toHexString();
-  const { hackathons, projects } = await collections();
-  const [hackathonDocs, projectDocs] = await Promise.all([
-    hackathons.find(accessFilter(userId), { projection: { title: 1, tasks: 1, operatives: 1 } }).toArray(),
-    projects.find({ ...accessFilter(userId), 'tasks.assigneeId': me }, { projection: { title: 1, tasks: 1 } }).toArray(),
-  ]);
-  // The same tasks as the My tasks page: hackathon tasks given to this person's place on the team, and project cards
-  const open = [
-    ...hackathonDocs.flatMap((h) => {
-      const mine = new Set((h.operatives ?? []).filter((o) => o.userId === me).map((o) => o.id));
-      return (h.tasks ?? [])
-        .filter((t) => !t.completed && t.assigneeId && mine.has(t.assigneeId))
-        .map((t) => ({ title: t.title, dueDate: t.dueDate ?? null, source: h.title }));
-    }),
-    ...projectDocs.flatMap((p) =>
-      p.tasks
-        .filter((t) => t.assigneeId === me && t.column !== 'done')
-        .map((t) => ({ title: t.title, dueDate: t.dueDate, source: p.title }))
-    ),
-  ].sort((a, b) => (a.dueDate ? Date.parse(a.dueDate) : Infinity) - (b.dueDate ? Date.parse(b.dueDate) : Infinity) || 0);
   const button = { label: 'Open my tasks', path: '/tasks' };
+  const open = await openTasksOf(userId);
   if (open.length === 0) return { html: 'Nothing is assigned to you right now.', button };
   const lines = open
     .slice(0, MAX_LINES)

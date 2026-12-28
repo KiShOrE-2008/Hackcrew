@@ -3,6 +3,7 @@ import { Bell, BellOff, BellRing, ExternalLink, Laptop, Send, Smartphone, Trash2
 import { api, type PushSettings, type PushTopic } from '@/lib/api';
 import { disablePush, enablePush, pushState, type PushState } from '@/lib/push';
 import { isNativeApp, isIos } from '@/lib/pwa';
+import { DiscordAccount } from './DiscordAccount';
 import { Spinner } from './Loading';
 
 const TOPICS: { id: PushTopic; label: string; hint: string }[] = [
@@ -270,6 +271,8 @@ export const NotificationSettings: React.FC<Props> = ({ userId, onToast }) => {
           )}
         </div>
       )}
+
+      <DiscordAccount />
 
       <h3 className="mt-6 text-sm font-semibold">Tell me about</h3>
       {!settings ? (

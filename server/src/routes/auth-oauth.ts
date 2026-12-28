@@ -238,7 +238,7 @@ const finishOAuth = (provider: OAuthProvider) => async (req: Request, res: Respo
 
     // The app's session is created inside the app, from this one-time code and the app's own secret
     if (appChallenge) {
-      const code = await issueToken(result.user._id, 'app_login', APP_LOGIN_TTL_MS, appChallenge);
+      const code = await issueToken(result.user._id, 'app_login', APP_LOGIN_TTL_MS, { challenge: appChallenge });
       res.clearCookie(cookie.name, { path: cookie.path });
       return returnToApp(res, { token: code });
     }

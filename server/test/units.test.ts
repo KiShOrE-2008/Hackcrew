@@ -7,6 +7,7 @@ import { checkLink, isPublicAddress, judge } from '../src/link-check.ts';
 import { readJoinCode } from '../src/join-code.ts';
 import { tidyRanges } from '../src/routes/availability.ts';
 import { setFree, sharedTimes } from '../../client/src/lib/freeTime.ts';
+import { isOlder, updateNeeded } from '../../client/src/lib/appVersion.ts';
 import { qrCode } from '../../client/src/lib/qr.ts';
 import { heatmapSvg, localDay, safeTimeZone } from '../src/heatmap-svg.ts';
 
@@ -192,4 +193,13 @@ test('shared times put the whole team first, then the soonest', () => {
   // Time already gone does not count, nor less than an hour together
   assert.deepEqual(sharedTimes([person('A', [[0, 300]]), person('B', [[60, 240]])], 200), []);
   assert.deepEqual(sharedTimes([person('A', [[0, 300]])], 0), []);
+});
+
+test('an old app is told to update, and one signed with the old key to reinstall', () => {
+  assert.ok(isOlder('1.9', '1.10') && !isOlder('1.10', '1.9') && !isOlder('1.4', '1.4.0'));
+  assert.equal(updateNeeded('1.0', '1.4'), 'reinstall');
+  assert.equal(updateNeeded('1.2', '1.4'), 'reinstall');
+  assert.equal(updateNeeded('1.3', '1.4'), 'update');
+  assert.equal(updateNeeded('1.4', '1.4'), 'none');
+  assert.equal(updateNeeded('1.5', '1.4'), 'none');
 });

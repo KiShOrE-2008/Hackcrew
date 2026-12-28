@@ -4,6 +4,7 @@ import { reportError } from '@/lib/monitoring';
 import { LoadingBar } from './Loading';
 import { ErrorScreen } from './ErrorScreen';
 import { UpdateNotice } from './InstallApp';
+import { AppUpdateNotice } from './AppUpdateNotice';
 import { SearchHost } from './SearchEverything';
 import { ConnectionBar } from './ConnectionBar';
 
@@ -25,6 +26,7 @@ export function RootLayout() {
       <Outlet key={page.key} />
       <SearchHost />
       <UpdateNotice />
+      <AppUpdateNotice />
       <ScrollRestoration />
     </>
   );
