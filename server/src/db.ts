@@ -1,5 +1,5 @@
 import { MongoClient, MongoNetworkError, MongoServerSelectionError, Db } from 'mongodb';
-import type { ChatMessageDoc, ChatReadDoc, CommentDoc, EventDoc, FileDoc, FriendshipDoc, HackathonDoc, InviteDoc, ProjectDoc, UserDoc } from './models.js';
+import type { CertificateDoc, ChatMessageDoc, ChatReadDoc, CommentDoc, EventDoc, FileDoc, FriendshipDoc, HackathonDoc, InviteDoc, PreviewCardDoc, ProjectDoc, UserDoc } from './models.js';
 import type { TokenDoc } from './tokens.js';
 import type { RateLimitDoc } from './rate-limit.js';
 import type { PushDeviceDoc } from './push.js';
@@ -33,6 +33,10 @@ async function ensureIndexes(db: Db) {
     db.collection<UserDoc>('users').createIndex({ handle: 1 }, { unique: true, sparse: true }),
     db.collection<HackathonDoc>('hackathons').createIndex({ ownerId: 1, createdAt: -1 }),
     db.collection<HackathonDoc>('hackathons').createIndex({ memberIds: 1 }),
+    db.collection<HackathonDoc>('hackathons').createIndex({ 'joinLink.code': 1 }, { unique: true, sparse: true }),
+    db.collection<CertificateDoc>('certificates').createIndex({ userId: 1, hackathonId: 1 }),
+    db.collection<CertificateDoc>('certificates').createIndex({ hackathonId: 1 }),
+    db.collection<CertificateDoc>('certificates').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection<TokenDoc>('tokens').createIndex({ tokenHash: 1 }, { unique: true }),
     db.collection<TokenDoc>('tokens').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection<InviteDoc>('invites').createIndex({ tokenHash: 1 }, { unique: true }),
@@ -110,5 +114,7 @@ export async function collections() {
     chatMessages: db.collection<ChatMessageDoc>('chat_messages'),
     chatReads: db.collection<ChatReadDoc>('chat_reads'),
     files: db.collection<FileDoc>('files'),
+    certificates: db.collection<CertificateDoc>('certificates'),
+    previewCards: db.collection<PreviewCardDoc>('preview_cards'),
   };
 }

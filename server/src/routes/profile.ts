@@ -4,10 +4,12 @@ import { z } from 'zod';
 import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { accessFilter, toHackathonView, type HackathonDoc, type ProjectDoc, type UserDoc } from '../models.js';
+import { certificateHref } from './certificates.js';
 import { projectProgress } from './projects.js';
 import { usernameSchema } from '../usernames.js';
 import { normalizeLink, PLATFORMS } from '../social-links.js';
 import { githubIdsOf } from '../activity.js';
+import { env } from '../env.js';
 import { heatmapSvg, safeTimeZone } from '../heatmap-svg.js';
 import type {
   ProfileActivity,
@@ -74,12 +76,21 @@ function toProfileHackathon(doc: HackathonDoc, userId: ObjectId, hidden: Set<str
 }
 
 /** Everything a profile is built from, read once */
-export async function loadProfile(user: UserDoc) {
-  const { hackathons, projects } = await collections();
+export async function loadProfile(user: UserDoc, certificatesShown: 'all' | 'public' = 'all') {
+  const { hackathons, projects, certificates } = await collections();
+  const mine = await certificates
+    .find({ userId: user._id, ...(certificatesShown === 'public' ? { onProfile: true } : {}) })
+    .sort({ _id: 1 })
+    .toArray();
   const hackathonDocs = await hackathons.find(accessFilter(user._id)).sort({ kickoffDate: -1 }).toArray();
   const projectDocs = await projects.find(accessFilter(user._id)).sort({ updatedAt: -1 }).toArray();
   const hidden = new Set((user.hiddenHackathonIds ?? []).map((id) => id.toHexString()));
-  const list = hackathonDocs.map((d) => toProfileHackathon(d, user._id, hidden));
+  const list = hackathonDocs.map((d) => ({
+    ...toProfileHackathon(d, user._id, hidden),
+    certificates: mine
+      .filter((c) => c.hackathonId.equals(d._id))
+      .map((c) => ({ id: c._id.toHexString(), name: c.name, href: certificateHref(c) })),
+  }));
   return { hackathonDocs, projectDocs, list, projectList: profileProjects(user, projectDocs, list) };
 }
 
@@ -258,7 +269,7 @@ async function publicUser(raw: string) {
 
 /** What a public profile shows: hackathons not hidden, projects chosen and not archived, and their activity */
 export async function publicParts(user: UserDoc) {
-  const { hackathonDocs, projectDocs, list, projectList } = await loadProfile(user);
+  const { hackathonDocs, projectDocs, list, projectList } = await loadProfile(user, 'public');
   const visible = list.filter((h) => !h.hidden).map(({ hidden: _hidden, ...rest }) => rest);
   const shown = projectList.filter((p) => p.shown && p.status !== 'archived');
   const shownProjects = shown.map(({ shown: _shown, ...rest }) => rest);
@@ -277,7 +288,7 @@ profileRouter.get('/me/export', requireUser('Not signed in'), async (_req, res) 
     res.status(401).json({ error: 'Not signed in' });
     return;
   }
-  const { hackathonDocs, projectDocs } = await loadProfile(user);
+  const { hackathonDocs, projectDocs, list } = await loadProfile(user);
   const data = {
     exportedAt: new Date().toISOString(),
     account: {
@@ -292,6 +303,9 @@ profileRouter.get('/me/export', requireUser('Not signed in'), async (_req, res) 
       memberSince: user.createdAt.toISOString(),
     },
     hackathons: hackathonDocs.map((d) => toHackathonView(d, user._id)),
+    certificates: list.flatMap((h) =>
+      h.certificates.map((c) => ({ hackathonId: h.id, name: c.name, url: new URL(c.href, env.appUrl).href }))
+    ),
     // Only what the project page shows: no access lists, and no other people's commit history
     projects: projectDocs.map((d) => ({
       id: d._id.toHexString(),

@@ -647,6 +647,11 @@ hackathonsRouter.delete('/:id/team/:operativeId', async (req, res) => {
       },
       // Only their tasks are touched, so one a teammate ticks at the same moment is not undone
       $set: { 'tasks.$[t].assigneeId': null, updatedAt: new Date() },
+      // Someone who had joined takes their free hours along; if the lead removed them, the join code stops working
+      // too, or they could walk back in with it
+      ...(operative.userId
+        ? { $unset: { [`availability.${operative.userId}`]: '' as const, ...(isSelf ? {} : { joinLink: '' as const }) } }
+        : {}),
       $inc: { version: 1 },
     },
     { arrayFilters: [{ 't.assigneeId': operative.id }], returnDocument: 'after' }

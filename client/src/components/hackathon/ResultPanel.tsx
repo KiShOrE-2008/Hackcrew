@@ -2,13 +2,16 @@ import React, { useState } from 'react';
 import { Trophy } from 'lucide-react';
 import { HackathonOutcome, HackathonResult } from '@/lib/types';
 import { OUTCOME_LABEL } from '@/lib/hackathon';
+import { CertificatesSection } from './CertificatesSection';
 
 interface Props {
+  hackathonId: string;
+  userId: string | null;
   result: HackathonResult;
   onSave: (result: HackathonResult) => Promise<boolean>;
 }
 
-export const ResultPanel: React.FC<Props> = ({ result, onSave }) => {
+export const ResultPanel: React.FC<Props> = ({ hackathonId, userId, result, onSave }) => {
   const [draft, setDraft] = useState<HackathonResult>(result);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -132,6 +135,7 @@ export const ResultPanel: React.FC<Props> = ({ result, onSave }) => {
           </div>
         </form>
       )}
+      <CertificatesSection hackathonId={hackathonId} userId={userId} />
     </section>
   );
 };

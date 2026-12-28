@@ -10,7 +10,8 @@ import { collections } from './db.js';
 import { env } from './env.js';
 import { escapeHtml } from './mailer.js';
 import { findInvite } from './routes/invites.js';
-import { publicProject } from './routes/showcase.js';
+import { clientIp } from './rate-limit.js';
+import { awardOf, currentCard, publicHackathonOf, publicProject } from './routes/showcase.js';
 
 // The built page: next to the bundle on Vercel (copied there by scripts/build-vercel.mjs), or the client build
 const SHELL_PATHS = [new URL('./index.html', import.meta.url), new URL('../../client/dist/index.html', import.meta.url)];
@@ -27,6 +28,8 @@ function shellHtml() {
 interface Preview {
   title: string;
   description: string;
+  // Full address of its own picture, 1200 by 630; the general one without it
+  image?: string;
 }
 
 async function profilePreview(handle: string): Promise<Preview | null> {
@@ -41,8 +44,8 @@ async function profilePreview(handle: string): Promise<Preview | null> {
   };
 }
 
-async function invitePreview(token: string): Promise<Preview | null> {
-  const found = await findInvite(token);
+async function invitePreview(token: string, ip: string): Promise<Preview | null> {
+  const found = await findInvite(token, ip);
   if (!found) return null;
   const { hackathon, inviterName } = found;
   return {
@@ -54,9 +57,13 @@ async function invitePreview(token: string): Promise<Preview | null> {
 async function projectPreview(id: string): Promise<Preview | null> {
   const project = await publicProject(id);
   if (!project) return null;
+  const [hackathon, card] = await Promise.all([publicHackathonOf(project), currentCard(project)]);
+  const award = awardOf(hackathon);
   return {
-    title: `${project.title} on Hackcrew`,
+    title: award ? `${project.title}: ${award}` : `${project.title} on Hackcrew`,
     description: (project.tagline || project.description || 'A hackathon project on Hackcrew.').slice(0, 200),
+    // A new address for every new picture, as chat apps keep the ones they have seen
+    ...(card ? { image: `${env.appUrl}/api/showcase/${id}/card.jpg?v=${card.updatedAt.getTime()}` } : {}),
   };
 }
 
@@ -66,7 +73,15 @@ function withPreview(html: string, preview: Preview, url: string) {
   const text = (s: string) => escapeHtml(s).replace(/\$/g, '$$$$');
   const title = text(preview.title);
   const description = text(preview.description);
-  return html
+  const image = preview.image && text(preview.image);
+  const page = image
+    ? html
+        .replace(/(<meta property="og:image" content=")[^"]*(")/, `$1${image}$2`)
+        .replace(/(<meta name="twitter:image" content=")[^"]*(")/, `$1${image}$2`)
+        .replace(/(<meta property="og:image:type" content=")[^"]*(")/, '$1image/jpeg$2')
+        .replace(/(<meta property="og:image:alt" content=")[^"]*(")/, `$1${title}$2`)
+    : html;
+  return page
     .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${title}$2`)
     .replace(/(<meta name="twitter:title" content=")[^"]*(")/, `$1${title}$2`)
     .replace(/(<meta\s+property="og:description"\s+content=")[^"]*(")/, `$1${description}$2`)
@@ -90,7 +105,7 @@ export async function sharePreview(req: Request, res: Response, next: NextFuncti
       ? await profilePreview(String(req.params.handle))
       : req.params.projectId
         ? await projectPreview(String(req.params.projectId))
-        : await invitePreview(String(req.params.token));
+        : await invitePreview(String(req.params.token), clientIp(req));
   } catch {
     // Fall back to the general preview
   }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router';
 import { Navbar } from '@/components/Navbar';
+import { JoinWithCode } from '@/components/JoinWithCode';
 import { GettingStarted } from '@/components/GettingStarted';
 import { DeadlineTimeline } from '@/components/DeadlineTimeline';
 import { HackathonRow } from '@/components/HackathonRow';
@@ -161,25 +162,28 @@ export default function DashboardPage() {
       />
 
       <main className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
-        <div className="max-w-2xl">
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">Your hackathons</h1>
-          {loaded && (
-            <p className="mt-2 text-ink-2">
-              {hackathons.length === 0
-                ? 'Add the hackathons you have registered for to track their deadlines, tasks and teams.'
-                : [
-                    `${activeCount} of ${hackathons.length} still need work.`,
-                    upcoming[0]
-                      ? `Next up is ${upcoming[0].title}, ${describeDeadline(upcoming[0].submissionDeadline).toLowerCase()}.`
-                      : 'Nothing has an upcoming deadline.',
-                    overdueCount > 0
-                      ? `${overdueCount} ${overdueCount === 1 ? 'is' : 'are'} past the deadline without a submission.`
-                      : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-            </p>
-          )}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="max-w-2xl">
+            <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">Your hackathons</h1>
+            {loaded && (
+              <p className="mt-2 text-ink-2">
+                {hackathons.length === 0
+                  ? 'Add the hackathons you have registered for to track their deadlines, tasks and teams.'
+                  : [
+                      `${activeCount} of ${hackathons.length} still need work.`,
+                      upcoming[0]
+                        ? `Next up is ${upcoming[0].title}, ${describeDeadline(upcoming[0].submissionDeadline).toLowerCase()}.`
+                        : 'Nothing has an upcoming deadline.',
+                      overdueCount > 0
+                        ? `${overdueCount} ${overdueCount === 1 ? 'is' : 'are'} past the deadline without a submission.`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+              </p>
+            )}
+          </div>
+          {hackathons.length > 0 && <JoinWithCode />}
         </div>
 
         {loadError !== null && (
@@ -232,6 +236,7 @@ export default function DashboardPage() {
               >
                 Load sample hackathons
               </button>
+              <JoinWithCode />
             </div>
           </div>
         ) : (

@@ -13,7 +13,12 @@ Keep every hackathon you have registered for in one place. Hackcrew puts all you
 - **Project tracker**: track what you are building, for a hackathon or on your own, on a board with Backlog, To do, In progress, In review and Done columns. Cards have a priority, an assignee, a due date and a milestone; milestones show how many of their cards are done; an activity log records every change. Invite friends, teammates or anyone by username to collaborate. See [Projects](#projects).
 - **GitHub link**: a project whose code link is a public GitHub repository shows its latest commits and pull requests. Link a card to a pull request and it moves to Done when the pull request is merged. See [GitHub](#github).
 - **Key dates**: registration deadline, kickoff, submission deadline, shortlist announcement and final presentation. Each can be added to Google Calendar in one click, and every date can be downloaded as a calendar file (one hackathon or all of them).
-- **Submission checklist**: repository, demo video, pitch deck and project page links, with a "Ready to submit" check.
+- **Submission checklist**: repository, demo video, pitch deck and project page links, with a "Ready to submit" check. **Check the links** opens each one without signing in, as judges will, and points out a repository that is still private or a link that is broken.
+- **Join by QR code, short code or link**: the team lead shows a code that lets the whole team join by themselves. It lasts 7 days, can be replaced or turned off, and stops working when the lead removes someone.
+- **When are we free?**: everyone marks the hours they can work, and the hackathon page shows the times the whole team shares.
+- **Certificates**: kept with each hackathon's result as a link, or as a picture or PDF when file uploads are set up, and shown on the public profile if you choose.
+- **Search everything** (Ctrl+K or Cmd+K): hackathons, tasks, projects and people in one box.
+- **Link previews**: a published project page shares with a picture of its name, first screenshot and award.
 - **Results and stats**: record the outcome, placement and prize of each hackathon. **Stats** shows hackathons per month, tracks entered, results and win rate.
 - **Reminder emails**: everyone on the team with an account is emailed before the submission deadline (7, 3 and 1 days by default, adjustable per hackathon). They stop once it is submitted. **Email the team** sends a status update with progress, open tasks and missing links, plus an optional note.
 - **Notifications**: worked out from your data: deadlines in the coming week, deadlines missed, upcoming key dates, your tasks and project cards that are due, cards someone assigned to you, milestones coming up, being added to a project, and teammates joining.
@@ -243,7 +248,7 @@ Under **Profile → Links**, type a username or paste a full link for each platf
 
 Profiles are private until you turn yours on under **Profile → Public profile**, where you can add an optional bio. The address is `/u/<your username>`, so changing your username moves it. Then **Share** copies the link or opens your device's share menu.
 
-- **Shown publicly:** name, bio, when you joined, profile links, the projects you choose (see [Projects](#projects)), the activity heatmap, and for each hackathon you have not hidden: title, team name, track, dates, your role on the team list, your position (team lead if you added it, member if you were invited), the result with placement and prize, and the project page link.
+- **Shown publicly:** name, bio, when you joined, profile links, the projects you choose (see [Projects](#projects)), the activity heatmap, and for each hackathon you have not hidden: title, team name, track, dates, your role on the team list, your position (team lead if you added it, member if you were invited), the result with placement and prize, the certificates you chose to show, and the project page link.
 - **Never shown:** your email, problem statements, tasks, notes, other submission links (such as a private repository), or anything about your teammates.
 - Untick **Show publicly** next to a hackathon to leave it off. Hackathons you leave or that are deleted disappear automatically.
 - **Make private** turns the link off straight away. A private profile looks exactly like one that does not exist.

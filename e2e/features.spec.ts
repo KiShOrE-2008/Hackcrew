@@ -3,7 +3,7 @@
  * learned on a hackathon, data export, and, for a public profile, the heatmap picture and the teammate search.
  * Demo accounts cannot be public, so one is turned into a regular public account straight in the test database.
  */
-import { expect, test, type APIRequestContext, type BrowserContextOptions } from '@playwright/test';
+import { expect, test, type APIRequestContext, type BrowserContextOptions, type Page } from '@playwright/test';
 import { MongoClient, ObjectId } from 'mongodb';
 import { createServer, type Server } from 'node:http';
 
@@ -653,5 +653,177 @@ test('tasks can be ticked offline and are sent once back online; signing out era
   );
   expect(left).toBe(0);
   await account.api.dispose();
+  await context.close();
+});
+
+/** Nothing wider than a small phone */
+async function fitsPhone(page: Page) {
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+}
+
+/** Changes a document straight in the test database */
+async function change(collection: string, id: string, update: Record<string, unknown>) {
+  const client = await MongoClient.connect(MONGODB_URI);
+  try {
+    await client.db(process.env.E2E_MONGODB_DB).collection(collection).updateOne({ _id: new ObjectId(id) }, update);
+  } finally {
+    await client.close();
+  }
+}
+
+test('a teammate joins with the code, and both find the hours they share', async ({ browser, playwright, baseURL }) => {
+  const own = listed.hackathons.find((h) => h.status === 'in_progress')!;
+  await change('hackathons', own.id, { $unset: { expiresAt: '' } });
+  const lead = await browser.newContext({ storageState: listed.storageState });
+  const page = await lead.newPage();
+  await page.goto(`/dashboard/hackathons/${own.id}`);
+  await page.getByRole('button', { name: 'Show QR code to join' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('img', { name: /^QR code to join/ })).toBeVisible();
+  const code = (await dialog.getByText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/).innerText()).trim();
+  await fitsPhone(page);
+
+  // A new person types the code, in small letters
+  const api = await playwright.request.newContext({ baseURL });
+  const email = `joiner-${Date.now()}@example.test`;
+  expect((await api.post('/api/auth/signup', { data: { name: 'Joiner', email, password: 'password-1' } })).status()).toBe(201);
+  const friend = await browser.newContext({ storageState: await api.storageState() });
+  const pageB = await friend.newPage();
+  await pageB.goto('/dashboard');
+  await pageB.getByRole('button', { name: 'Join with a code' }).click();
+  await pageB.getByLabel('Team code').pressSequentially(code.toLowerCase().replace('-', ''));
+  await expect(pageB.getByLabel('Team code')).toHaveValue(code);
+  await pageB.getByRole('button', { name: 'Find the team' }).click();
+  await expect(pageB).toHaveURL(new RegExp(`/invite/${code}`));
+  await pageB.getByRole('button', { name: /join|accept/i }).first().click();
+  await expect(pageB).toHaveURL(new RegExp(`/dashboard/hackathons/${own.id}`));
+
+  // Both mark tomorrow evening; the lead one hour less
+  for (const p of [pageB, page]) {
+    await p.setViewportSize({ width: 390, height: 800 });
+    await p.goto(`/dashboard/hackathons/${own.id}`);
+    const panel = p.getByRole('region', { name: 'When are we free?' });
+    await panel.getByRole('button', { name: 'Mark my hours' }).click();
+    await panel.getByRole('group', { name: 'Day' }).getByRole('button').nth(1).click();
+    await panel.getByRole('button', { name: 'Evening' }).click();
+    await expect(panel.getByRole('button', { name: /^6 PM/ })).toHaveAttribute('aria-pressed', 'true');
+    if (p === page) await panel.getByRole('button', { name: /^6 PM/ }).click();
+  }
+  const panel = page.getByRole('region', { name: 'When are we free?' });
+  await expect(panel.getByRole('listitem').first()).toContainText(/7:00 PM – 12:00 AM.*2 of|7:00 PM – 12:00 AM.*Everyone is free/s);
+  await fitsPhone(page);
+  // Kept after a reload
+  await pageB.reload();
+  await expect(pageB.getByRole('region', { name: 'When are we free?' }).getByRole('listitem').first()).toContainText('7:00 PM');
+  await api.dispose();
+  await lead.close();
+  await friend.close();
+});
+
+test('the submission check says which links judges cannot open', async ({ browser }) => {
+  const site = createServer((req, res) => {
+    res.writeHead(req.url === '/works' ? 200 : 404);
+    res.end('page');
+  }).listen(0, '127.0.0.1');
+  await new Promise((r) => site.once('listening', r));
+  const at = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
+  const running = viewer.hackathons.find((h) => h.status === 'in_progress')!;
+  await change('hackathons', running.id, { $set: { submission: { repoUrl: `${at}/gone`, projectUrl: `${at}/works`, demoVideoUrl: '', deckUrl: '' } } });
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  await page.goto(`/dashboard/hackathons/${running.id}`);
+  await page.getByRole('button', { name: 'Check the links' }).click();
+  await expect(page.getByText("1 link judges can't open. Fix it before you submit.")).toBeVisible();
+  await expect(page.getByText('There is no page at this link.')).toBeVisible();
+  await expect(page.getByText('It opens.', { exact: true })).toBeVisible();
+  await fitsPhone(page);
+  site.close();
+  await context.close();
+});
+
+test('a certificate is kept with the result and shown on the public profile', async ({ browser }) => {
+  const finished = listed.hackathons.find((h) => h.status === 'completed')!;
+  await change('hackathons', finished.id, { $unset: { expiresAt: '' } });
+  const context = await browser.newContext({ storageState: listed.storageState });
+  const page = await context.newPage();
+  await page.goto(`/dashboard/hackathons/${finished.id}`);
+  await page.getByRole('button', { name: 'Add yours' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Finalist certificate');
+  await page.getByLabel('Link to the certificate').fill('https://certs.example.com/42');
+  await page.getByRole('button', { name: 'Add link' }).click();
+  await expect(page.getByRole('link', { name: 'Finalist certificate' })).toHaveAttribute('href', 'https://certs.example.com/42');
+  await fitsPhone(page);
+
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(`/u/${handle}`);
+  await expect(visitor.getByRole('link', { name: 'Finalist certificate' })).toBeVisible();
+  await page.getByLabel('On my profile').click();
+  await expect(page.getByLabel('On my profile')).not.toBeChecked();
+  await visitor.reload();
+  await expect(visitor.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(visitor.getByRole('link', { name: 'Finalist certificate' })).toHaveCount(0);
+  page.on('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Remove Finalist certificate' }).click();
+  await expect(page.getByText('Keep your certificate here')).toBeVisible();
+  await visitor.context().close();
+  await context.close();
+});
+
+test('one search finds hackathons, tasks, projects and people by keyboard', async ({ browser }) => {
+  const own = viewer.hackathons[0];
+  const { hackathon } = await (await viewer.api.get(`/api/hackathons/${own.id}`)).json();
+  const task = hackathon.tasks[0].title as string;
+  const context = await browser.newContext({ storageState: viewer.storageState });
+  const page = await context.newPage();
+  await page.goto('/friends');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const box = page.getByRole('combobox', { name: 'Search everything' });
+  await box.fill(task.slice(0, 12));
+  await expect(page.getByRole('option', { name: task }).first()).toBeVisible();
+  await page.getByRole('option', { name: task }).first().click();
+  await expect(page).toHaveURL(/comments=/);
+
+  // From one hackathon straight to another
+  const other = viewer.hackathons.find((h) => !page.url().includes(h.id))!;
+  await page.keyboard.press('Control+k');
+  await box.fill(other.title);
+  await expect(page.getByRole('listbox').getByRole('option').first()).toContainText(other.title);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(other.id));
+  await expect(page.getByRole('heading', { level: 1, name: other.title })).toBeVisible();
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole('button', { name: 'Search everything' }).click();
+  await box.fill(handle);
+  await expect(page.getByRole('listbox').getByRole('option').first()).toContainText(handle);
+  await fitsPhone(page);
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await context.close();
+});
+
+test('publishing a project draws its link preview picture, with the award', async ({ browser, request }) => {
+  const finished = listed.hackathons.find((h) => h.status === 'completed')!;
+  await change('projects', listed.projectId, { $set: { hackathonId: new ObjectId(finished.id) }, $unset: { expiresAt: '' } });
+  await change('hackathons', finished.id, { $set: { 'result.outcome': 'winner', 'result.placement': '' } });
+  const context = await browser.newContext({ storageState: listed.storageState });
+  const page = await context.newPage();
+  await page.goto(`/projects/${listed.projectId}`);
+  await page.getByRole('button', { name: 'Publish page' }).click();
+  await expect(page.getByRole('img', { name: new RegExp(`^Preview: .*Winner at ${finished.title.slice(0, 5)}`) })).toBeVisible();
+  const picture = await request.get(`/api/showcase/${listed.projectId}/card.jpg`);
+  expect(picture.headers()['content-type']).toBe('image/jpeg');
+  const bytes = await picture.body();
+  expect(bytes.length).toBeLessThan(300 * 1024);
+
+  // A new result makes a new picture the next time the owner looks
+  await change('hackathons', finished.id, { $set: { 'result.placement': '1st place' } });
+  await page.reload();
+  await expect(page.getByRole('img', { name: /^Preview: .*1st place at/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Unpublish' }).click();
+  await expect(page.getByRole('button', { name: 'Publish page' })).toBeVisible();
+  expect((await request.get(`/api/showcase/${listed.projectId}/card.jpg`)).status()).toBe(404);
   await context.close();
 });

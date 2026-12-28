@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Copy, ExternalLink, Globe } from 'lucide-react';
 import { api } from '@/lib/api';
+import { previewCard } from '@/lib/previewCard';
 import { ShowcaseSettings } from '@/lib/types';
 
 interface Props {
@@ -27,6 +28,19 @@ export const ShowcasePanel: React.FC<Props> = ({ projectId, isDemo, onToast }) =
       live = false;
     };
   }, [projectId, isDemo]);
+
+  // Keeps the picture in link previews up to date with the name, pitch, award and first screenshot. Best effort:
+  // without it, shared links show the general Hackcrew picture. Each version is tried once
+  const drawn = useRef('');
+  const card = settings?.card;
+  useEffect(() => {
+    if (!card?.stale || drawn.current === card.signature) return;
+    drawn.current = card.signature;
+    void previewCard(card)
+      .then((jpeg) => (jpeg ? api.savePreviewCard(projectId, card.signature, jpeg) : null))
+      .then((saved) => saved && setSettings((s) => (s?.card.signature === saved.card.signature ? saved : s)))
+      .catch(() => undefined);
+  }, [card, projectId]);
 
   const save = async (on: boolean, screenshots: string[], done?: [string, string]) => {
     setBusy(true);
@@ -92,6 +106,16 @@ export const ShowcasePanel: React.FC<Props> = ({ projectId, isDemo, onToast }) =
               Unpublish
             </button>
           </div>
+          {!settings.card.stale && (
+            <figure className="mt-4">
+              <img
+                src={`${api.previewCardUrl(projectId)}?v=${settings.card.signature}`}
+                alt={`Preview: ${[settings.card.title, settings.card.award].filter(Boolean).join(', ')}`}
+                className="w-full aspect-[1200/630] rounded-lg border border-rule bg-sunken"
+              />
+              <figcaption className="mt-1 text-xs text-ink-3">How the link looks in WhatsApp, LinkedIn and other apps.</figcaption>
+            </figure>
+          )}
           <fieldset className="mt-4">
             <legend className="field-label">Screenshots on the page</legend>
             {settings.images.length === 0 ? (

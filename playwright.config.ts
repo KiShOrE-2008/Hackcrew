@@ -29,7 +29,8 @@ export default defineConfig({
   ],
   webServer: {
     command: `npx concurrently -k -n server,client "npm run dev -w server" "npm run dev -w client -- --port ${PORT} --strictPort"`,
-    url: `http://localhost:${PORT}/login`,
+    // Answered by the API through Vite, so the tests start only once both are up
+    url: `http://localhost:${PORT}/api/client-config`,
     reuseExistingServer: false,
     timeout: 120_000,
     env: {
@@ -47,6 +48,8 @@ export default defineConfig({
       // A stand-in GitHub that e2e/features.spec.ts starts; nothing reaches the real GitHub during tests
       GITHUB_API_URL: `http://127.0.0.1:${API_PORT - 1}`,
       GITHUB_TOKEN: '',
+      // The submission check opens links on a stand-in site that e2e/features.spec.ts starts
+      LINK_CHECK_ALLOW_LOCAL: 'true',
     },
   },
 });

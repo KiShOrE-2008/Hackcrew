@@ -1,7 +1,13 @@
 // Fast checks of the rules that need no database: run with `npm run test:server`
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { cardsFinishedBy, mergeCommitLog, parseGitHubRepo } from '../src/github.ts';
+import { checkLink, isPublicAddress, judge } from '../src/link-check.ts';
+import { readJoinCode } from '../src/join-code.ts';
+import { tidyRanges } from '../src/routes/availability.ts';
+import { setFree, sharedTimes } from '../../client/src/lib/freeTime.ts';
+import { qrCode } from '../../client/src/lib/qr.ts';
 import { heatmapSvg, localDay, safeTimeZone } from '../src/heatmap-svg.ts';
 
 test('commit messages finish the cards they name, and only after a finishing word', () => {
@@ -133,4 +139,57 @@ test('a file whose store drops the connection ends that download, not the server
   const broken = new ReadableStream<Uint8Array>({ pull: (c) => c.error(new Error('dropped')) });
   await sendStream(broken, res as never);
   assert.ok(res.destroyed);
+});
+
+test('QR codes match ones another encoder made and a scanner read', () => {
+  const print = (text: string) =>
+    createHash('sha256').update(qrCode(text).map((r) => r.map(Number).join('')).join('\n')).digest('hex').slice(0, 16);
+  assert.equal(print('HI'), 'c5eab2c2fe1a4e59');
+  assert.equal(print('https://hack-crew.vercel.app/invite/ABCD-EFGH'), '9c22a6343bd6173c');
+  assert.throws(() => qrCode('x'.repeat(107)));
+});
+
+test('join codes are read however they are typed', () => {
+  assert.equal(readJoinCode('abcd-efgh'), 'ABCDEFGH');
+  assert.equal(readJoinCode(' ABCD EFGH '), 'ABCDEFGH');
+  assert.equal(readJoinCode('ABCD-EFG0'), null);
+  assert.equal(readJoinCode('x'.repeat(43)), null);
+});
+
+test('the link check only connects to public addresses', async () => {
+  for (const bad of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '::1', '::', 'fe80::1', 'fd00::1', '::ffff:127.0.0.1', '64:ff9b::7f00:1', '2002:7f00:1::', 'nonsense']) {
+    assert.equal(isPublicAddress(bad), false, bad);
+  }
+  for (const good of ['8.8.8.8', '140.82.112.3', '2606:4700::1111']) assert.equal(isPublicAddress(good), true, good);
+  for (const url of ['http://127.0.0.1/', 'http://localhost/', 'http://2130706433/', 'http://0x7f.1/', 'http://[::1]/', 'http://[::ffff:7f00:1]/', 'http://169.254.169.254/latest/meta-data', 'ftp://example.com/', 'https://example.com:8443/', 'file:///etc/passwd']) {
+    const found = await checkLink(url);
+    assert.equal(found.state, 'broken', url);
+    assert.match(found.message, /cannot reach/, url);
+  }
+});
+
+test('answers are explained for the site they come from', () => {
+  assert.equal(judge(404, 'github.com').state, 'private');
+  assert.equal(judge(404, 'example.com').state, 'broken');
+  assert.equal(judge(403, 'devpost.com').state, 'unsure');
+  assert.equal(judge(200, 'github.com').state, 'ok');
+  assert.equal(judge(401, 'youtube.com', true).state, 'private');
+  assert.equal(judge(503, 'example.com').state, 'broken');
+});
+
+test('free hours are joined, trimmed and taken away', () => {
+  const now = 100_000 * 60_000;
+  assert.deepEqual(tidyRanges([[100_120, 100_180], [100_000, 100_120], [10, 20], [900_000, 900_060]], now), [[100_000, 100_180]]);
+  assert.deepEqual(setFree([[0, 180]], 60, 120, false), [[0, 60], [120, 180]]);
+  assert.deepEqual(setFree([[0, 60], [120, 180]], 60, 120, true), [[0, 180]]);
+});
+
+test('shared times put the whole team first, then the soonest', () => {
+  const person = (name: string, ranges: [number, number][] | null) => ({ operativeId: name, name, isMe: false, ranges });
+  const times = sharedTimes([person('A', [[0, 300]]), person('B', [[60, 240]]), person('C', [[120, 600]]), person('D', null)], 0);
+  assert.deepEqual(times[0], { start: 120, end: 240, names: ['A', 'B', 'C'] });
+  assert.deepEqual(times.slice(1).map((t) => [t.start, t.end, t.names.join('')]), [[60, 240, 'AB'], [120, 300, 'AC']]);
+  // Time already gone does not count, nor less than an hour together
+  assert.deepEqual(sharedTimes([person('A', [[0, 300]]), person('B', [[60, 240]])], 200), []);
+  assert.deepEqual(sharedTimes([person('A', [[0, 300]])], 0), []);
 });

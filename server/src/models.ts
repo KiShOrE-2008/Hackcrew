@@ -1,9 +1,10 @@
 import type { GitHubConnection } from './github-app.js';
 import { env } from './env.js';
 import type { CommitStamp } from './github.js';
-import { ObjectId } from 'mongodb';
+import { ObjectId, type Binary } from 'mongodb';
 import { z } from 'zod';
 import type {
+  FreeRange,
   HackathonResult,
   HackathonRetro,
   HackathonView,
@@ -90,6 +91,10 @@ export type HackathonDoc = Omit<HackathonView, 'id' | 'role' | 'version' | 'idea
   // Reminder emails already sent, as "<deadline ISO>|<days before>"
   remindersSent?: string[];
   lastTeamEmailAt?: Date;
+  // The code (and QR code) anyone can join the team with until it expires; only the team lead sees it
+  joinLink?: { code: string; expiresAt: Date };
+  // Hours each member marked as free, by account id (see routes/availability.ts)
+  availability?: Record<string, FreeRange[]>;
   // When the status last became submitted or completed; removed if it goes back to in progress
   submittedAt?: Date;
   createdAt: Date;
@@ -212,6 +217,31 @@ export interface ChatReadDoc {
   notifiedAt?: Date;
 }
 
+/** A person's certificate from a hackathon: a file in Vercel Blob, or a link to the organiser's own page */
+export interface CertificateDoc {
+  _id: ObjectId;
+  hackathonId: ObjectId;
+  userId: ObjectId;
+  name: string;
+  link?: string;
+  file?: { url: string; contentType: string };
+  // Shown on the person's public profile, next to the hackathon
+  onProfile: boolean;
+  createdAt: Date;
+  // Demo certificates go with the demo account
+  expiresAt?: Date;
+}
+
+/** The picture in link previews of a project's public page, drawn by the owner's browser (see routes/showcase.ts) */
+export interface PreviewCardDoc {
+  // The project's id
+  _id: ObjectId;
+  image: Binary;
+  // What it was drawn from, to notice when it is out of date
+  signature: string;
+  updatedAt: Date;
+}
+
 /** A comment on a hackathon task or a project card (see routes/comments.ts) */
 export interface CommentDoc {
   _id: ObjectId;
@@ -292,6 +322,8 @@ export function toHackathonView(doc: HackathonDoc, viewerId?: ObjectId): Hackath
     remindersSent: _remindersSent,
     lastTeamEmailAt: _lastTeamEmailAt,
     submittedAt: _submittedAt,
+    joinLink: _joinLink,
+    availability: _availability,
     ideas,
     chosenIdeaId,
     createdAt: _createdAt,

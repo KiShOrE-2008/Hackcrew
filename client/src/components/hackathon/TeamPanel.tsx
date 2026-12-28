@@ -4,6 +4,7 @@ import { LogOut, UserMinus, UserPlus } from 'lucide-react';
 import { HackathonView, PersonSummary } from '@/lib/types';
 import { api } from '@/lib/api';
 import { getInitials } from '@/lib/utils';
+import { JoinCode } from './JoinCode';
 import { InviteByUsername } from '@/components/InviteByUsername';
 import { Spinner } from '@/components/Loading';
 
@@ -137,6 +138,12 @@ export const TeamPanel: React.FC<Props> = ({
 
       {isOwner ? (
         <div className="px-5 py-4 space-y-4">
+          {canEmail && (
+            <div>
+              <JoinCode hackathon={hackathon} />
+              <p className="mt-2 text-xs text-ink-3">The quickest way in: teammates scan it, type its short code or open its link.</p>
+            </div>
+          )}
           <div>
             <label htmlFor="invite-role" className="field-label">
               Role for new teammates

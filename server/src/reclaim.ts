@@ -1,7 +1,8 @@
 /*
  * Signing up does not prove an email address, so someone can register yours before you do and set the account up to
  * keep a way in. When the real owner proves the address (a password reset, or Google or GitHub), everything that was
- * connected before that goes: other sign-ins, devices that get its notifications, calendar links and shared repositories
+ * connected before that goes: other sign-ins, devices that get its notifications, calendar links, shared
+ * repositories and codes for joining its teams
  */
 import type { ObjectId } from 'mongodb';
 import { collections } from './db.js';
@@ -12,11 +13,12 @@ export const OUTSIDE_ACCESS = { googleId: '', githubId: '', calendarTokenHash: '
 
 /** The parts kept outside the account's own document. Call it with the update that unsets OUTSIDE_ACCESS */
 export async function dropOutsideAccess(userId: ObjectId) {
-  const { pushDevices, tokens } = await collections();
+  const { pushDevices, tokens, hackathons } = await collections();
   await Promise.all([
     pushDevices.deleteMany({ userId }),
     // One-time links still waiting, such as one that would connect a Telegram chat
     tokens.deleteMany({ userId }),
+    hackathons.updateMany({ ownerId: userId, joinLink: { $exists: true } }, { $unset: { joinLink: '' } }),
     forgetGitHubConnection(userId),
   ]);
 }

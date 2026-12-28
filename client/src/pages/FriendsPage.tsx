@@ -6,6 +6,7 @@ import { ToastContainer } from '@/components/ToastContainer';
 import { InlineError } from '@/components/ErrorScreen';
 import { Spinner } from '@/components/Loading';
 import { TeammateSearch } from '@/components/TeammateSearch';
+import { JoinWithCode } from '@/components/JoinWithCode';
 import { Leaderboard } from '@/components/Leaderboard';
 import { api, type CurrentUser } from '@/lib/api';
 import { FriendsOverview, HackathonView, PersonSummary, ProjectInvite, TeamInvite, ToastMessage } from '@/lib/types';
@@ -177,11 +178,14 @@ export default function FriendsPage() {
     <div className="min-h-dvh bg-paper">
       <Navbar />
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
-        <div>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">Friends</h1>
-          <p className="mt-2 text-ink-2">
-            Add friends by username, then invite them to any of your teams or projects with one click.
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">Friends</h1>
+            <p className="mt-2 text-ink-2">
+              Add friends by username, then invite them to any of your teams or projects with one click.
+            </p>
+          </div>
+          <JoinWithCode />
         </div>
 
         {loadError !== null && (

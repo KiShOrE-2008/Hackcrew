@@ -29,6 +29,8 @@ Object.assign(process.env, {
   GITHUB_TOKEN: '',
   API_RATE_LIMIT_MAX: '100000',
   ADMIN_EMAILS: '',
+  // The submission check opens links on a stand-in site below
+  LINK_CHECK_ALLOW_LOCAL: 'true',
 });
 
 async function mongoUp() {
@@ -317,5 +319,231 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
 
   test('a calendar link with an unknown secret opens nothing', async () => {
     assert.equal((await fetch(`${base}/api/calendar/${'x'.repeat(43)}.ics`)).status, 404);
+  });
+
+  /** A regular account, signed in */
+  async function person(name: string) {
+    const made = await fetch(`${base}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, email: `${name.toLowerCase()}-${process.pid}@example.test`, password: 'password-1' }),
+    });
+    assert.equal(made.status, 201);
+    const cookie = made.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const call = async (path: string, method = 'GET', body?: unknown) => {
+      const res = await fetch(`${base}${path}`, { method, headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    };
+    return { id: (await made.json()).user.id as string, name, call };
+  }
+
+  /** The person's own new hackathon */
+  async function hackathonOf(owner: Awaited<ReturnType<typeof person>>, fields: Record<string, unknown> = {}) {
+    const { ObjectId } = await import('mongodb');
+    const db = client!.db(`hackcrew_test_${process.pid}`);
+    const demoDoc = (await db.collection('hackathons').findOne({ _id: new ObjectId(a.hackathon.id as string) }))!;
+    const { expiresAt: _expiresAt, ...rest } = demoDoc;
+    const _id = new ObjectId();
+    await db.collection('hackathons').insertOne({
+      ...rest,
+      _id,
+      ownerId: new ObjectId(owner.id),
+      memberIds: [],
+      operatives: [{ id: 'op-lead', name: owner.name, email: '', role: 'Lead', avatar: '', userId: owner.id, invitePending: false }],
+      ...fields,
+    });
+    return _id.toHexString();
+  }
+
+  test('a join code lets people in until it is replaced, expires, or the lead removes someone', async () => {
+    const [lead, friend, other] = [await person('Joinlead'), await person('Joinfriend'), await person('Joinother')];
+    const id = await hackathonOf(lead);
+    const made = await lead.call(`/api/hackathons/${id}/join-link`, 'POST');
+    assert.equal(made.status, 201);
+    const { code, url } = made.body.link;
+    assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    assert.ok(url.endsWith(`/invite/${code}`));
+
+    // Anyone with the code sees the team's name; however it is typed
+    const seen = await friend.call(`/api/invites/${code.toLowerCase().replace('-', '')}`);
+    assert.equal(seen.body.inviterName, 'Joinlead');
+    assert.equal(seen.body.email, null);
+    assert.equal((await friend.call(`/api/hackathons/${id}`)).status, 404);
+    // Two taps at once join once
+    const taps = await Promise.all([1, 2].map(() => friend.call(`/api/invites/${code}/accept`, 'POST')));
+    assert.deepEqual(taps.map((t) => t.status), [200, 200]);
+    const { hackathon } = (await friend.call(`/api/hackathons/${id}`)).body;
+    assert.equal(hackathon.operatives.length, 2);
+    // The code and everyone's hours stay out of what the team reads
+    assert.ok(!('joinLink' in hackathon) && !('availability' in hackathon));
+    for (const method of ['GET', 'POST', 'DELETE']) assert.equal((await friend.call(`/api/hackathons/${id}/join-link`, method)).status, 404);
+
+    // Removing someone turns the code off, so they cannot walk back in
+    const spot = hackathon.operatives.find((o: { userId: string }) => o.userId === friend.id).id;
+    assert.equal((await lead.call(`/api/hackathons/${id}/team/${spot}`, 'DELETE')).status, 200);
+    assert.equal((await friend.call(`/api/invites/${code}/accept`, 'POST')).status, 404);
+    assert.equal((await lead.call(`/api/hackathons/${id}/join-link`)).body.link, null);
+
+    // A new code replaces the old one, and stops at its date
+    const second = (await lead.call(`/api/hackathons/${id}/join-link`, 'POST')).body.link.code;
+    const third = (await lead.call(`/api/hackathons/${id}/join-link`, 'POST')).body.link.code;
+    assert.equal((await other.call(`/api/invites/${second}/accept`, 'POST')).status, 404);
+    const { ObjectId } = await import('mongodb');
+    await client!.db(`hackcrew_test_${process.pid}`).collection('hackathons').updateOne({ _id: new ObjectId(id) }, { $set: { 'joinLink.expiresAt': new Date(Date.now() - 1000) } });
+    assert.equal((await other.call(`/api/invites/${third}/accept`, 'POST')).status, 404);
+    // Demo accounts can neither make a code nor join with one
+    assert.equal((await a.call(`/api/hackathons/${a.hackathon.id}/join-link`, { method: 'POST' })).status, 403);
+    const fourth = (await lead.call(`/api/hackathons/${id}/join-link`, 'POST')).body.link.code;
+    assert.equal((await b.call(`/api/invites/${fourth}/accept`, { method: 'POST' })).status, 403);
+  });
+
+  test('someone invited by username takes the place kept for them when they use the code', async () => {
+    const [lead, friend] = [await person('Spotlead'), await person('Spotfriend')];
+    const { ObjectId } = await import('mongodb');
+    const id = await hackathonOf(lead, {
+      operatives: [
+        { id: 'op-lead', name: 'Spotlead', email: '', role: 'Lead', avatar: '', userId: lead.id, invitePending: false },
+        { id: 'op-kept', name: 'Spotfriend', email: '', role: 'Designer', avatar: '', userId: null, invitePending: true },
+      ],
+    });
+    await client!.db(`hackcrew_test_${process.pid}`).collection('invites').insertOne({
+      hackathonId: new ObjectId(id), operativeId: 'op-kept', email: '', inviteeUserId: new ObjectId(friend.id), invitedBy: new ObjectId(lead.id), tokenHash: `kept-${id}`, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000),
+    });
+    const { code } = (await lead.call(`/api/hackathons/${id}/join-link`, 'POST')).body.link;
+    assert.equal((await friend.call(`/api/invites/${code}/accept`, 'POST')).status, 200);
+    const { operatives } = (await friend.call(`/api/hackathons/${id}`)).body.hackathon;
+    assert.deepEqual(operatives.map((o: { id: string; role: string; userId: string }) => [o.id, o.role, o.userId]), [['op-lead', 'Lead', lead.id], ['op-kept', 'Designer', friend.id]]);
+  });
+
+  test('guessing join codes is cut off, without stopping emailed invites', async () => {
+    const guesser = await person('Guesser');
+    let last = 0;
+    for (let i = 0; i < 60 && last !== 429; i++) last = (await guesser.call('/api/invites/AAAA-AAAA')).status;
+    assert.equal(last, 429);
+    assert.equal((await guesser.call(`/api/invites/${'x'.repeat(43)}`)).status, 404);
+    await client!.db(`hackcrew_test_${process.pid}`).collection('rate_limits').deleteMany({}).catch(() => undefined);
+  });
+
+  test('free hours are each person\'s own, seen by the team, and go when they leave', async () => {
+    const [lead, friend, other] = [await person('Hourlead'), await person('Hourfriend'), await person('Hourother')];
+    const { ObjectId } = await import('mongodb');
+    const id = await hackathonOf(lead, {
+      memberIds: [new ObjectId(friend.id)],
+      operatives: [lead, friend].map((p, i) => ({ id: `op-${i}`, name: p.name, email: '', role: 'Member', avatar: '', userId: p.id, invitePending: false })),
+    });
+    const path = `/api/hackathons/${id}/availability`;
+    const hour = Math.ceil(Date.now() / 3_600_000) * 60;
+    const saved = await friend.call(path, 'PUT', { ranges: [[hour + 60, hour + 120], [hour, hour + 60]] });
+    assert.deepEqual(saved.body.people.map((p: { isMe: boolean; ranges: unknown }) => [p.isMe, p.ranges]), [[false, null], [true, [[hour, hour + 120]]]]);
+    assert.deepEqual((await lead.call(path)).body.people[1].ranges, [[hour, hour + 120]]);
+    assert.equal((await other.call(path)).status, 404);
+    assert.equal((await other.call(path, 'PUT', { ranges: [] })).status, 404);
+    for (const ranges of [[[hour, hour]], [[hour + 1, hour + 60]], [['a', 'b']]]) assert.equal((await friend.call(path, 'PUT', { ranges })).status, 400);
+    assert.equal((await friend.call(`/api/hackathons/${id}/team/op-1`, 'DELETE')).status, 200);
+    const doc = await client!.db(`hackcrew_test_${process.pid}`).collection('hackathons').findOne({ _id: new ObjectId(id) });
+    assert.deepEqual(doc!.availability, {});
+  });
+
+  test('the submission check says which links judges cannot open', async () => {
+    const { createServer } = await import('node:http');
+    const site = createServer((req, res) => {
+      if (req.url === '/moved') res.writeHead(302, { location: '/ok' });
+      else if (req.url === '/private') res.writeHead(302, { location: 'https://accounts.google.com/signin' });
+      else res.writeHead(req.url === '/ok' ? 200 : 404);
+      res.end('page');
+    }).listen(0, '127.0.0.1');
+    await new Promise((r) => site.once('listening', r));
+    const at = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+    try {
+      const lead = await person('Checklead');
+      const id = await hackathonOf(lead, { submission: { repoUrl: `${at}/gone`, projectUrl: `${at}/moved`, demoVideoUrl: '', deckUrl: `${at}/private` } });
+      const { checks } = (await lead.call(`/api/hackathons/${id}/check-links`, 'POST')).body;
+      assert.deepEqual(Object.fromEntries(checks.map((c: { key: string; state: string }) => [c.key, c.state])), { repoUrl: 'broken', projectUrl: 'ok', demoVideoUrl: 'missing', deckUrl: 'private' });
+      assert.equal((await b.call(`/api/hackathons/${id}/check-links`, { method: 'POST' })).status, 404);
+    } finally {
+      site.close();
+    }
+  });
+
+  test('certificates are the person\'s own, and public only when they choose', async () => {
+    const [lead, friend, other] = [await person('Certlead'), await person('Certfriend'), await person('Certother')];
+    const { ObjectId } = await import('mongodb');
+    const db = client!.db(`hackcrew_test_${process.pid}`);
+    const id = await hackathonOf(lead, {
+      memberIds: [new ObjectId(friend.id)],
+      operatives: [lead, friend].map((p, i) => ({ id: `op-${i}`, name: p.name, email: '', role: 'Member', avatar: '', userId: p.id, invitePending: false })),
+    });
+    const add = (body: unknown, who = lead) => who.call(`/api/certificates/${id}`, 'POST', body);
+    const shown = (await add({ name: 'Winner', onProfile: true, link: 'https://certs.example.com/1' })).body.certificate;
+    const hidden = (await add({ name: 'Private one', onProfile: false, link: 'https://certs.example.com/2' })).body.certificate;
+    assert.equal((await add({ name: 'Bad', onProfile: true, link: 'javascript:alert(1)' })).status, 400);
+    assert.equal((await add({ name: 'Nothing', onProfile: true })).status, 400);
+    assert.equal((await add({ name: 'Sneaky', onProfile: true, link: 'https://x.example.com' }, other)).status, 404);
+    assert.equal((await other.call(`/api/certificates/list/${id}`)).status, 404);
+    const seen = (await friend.call(`/api/certificates/list/${id}`)).body.certificates;
+    assert.deepEqual(seen.map((c: { name: string; mine: boolean }) => [c.name, c.mine]), [['Winner', false], ['Private one', false]]);
+    assert.equal((await friend.call(`/api/certificates/${shown.id}`, 'DELETE')).status, 404);
+    assert.equal((await friend.call(`/api/certificates/${shown.id}`, 'PATCH', { onProfile: false })).status, 404);
+
+    // The public profile has the chosen one; hiding the hackathon hides it too
+    const username = `cert-${process.pid}`;
+    await db.collection('users').updateOne({ _id: new ObjectId(lead.id) }, { $set: { handle: username, profilePublic: true } });
+    const names = async () => {
+      const text = await (await fetch(`${base}/api/profile/${username}`)).text();
+      return ['Winner', 'Private one'].filter((n) => text.includes(`"${n}"`));
+    };
+    assert.deepEqual(await names(), ['Winner']);
+    // A file (here only its record) opens for nobody outside the team unless the profile shows it
+    await db.collection('users').updateOne({ _id: new ObjectId(lead.id) }, { $set: { hiddenHackathonIds: [new ObjectId(id)] } });
+    assert.deepEqual(await names(), []);
+
+    assert.equal((await lead.call(`/api/certificates/${hidden.id}`, 'DELETE')).status, 200);
+    assert.equal((await lead.call(`/api/hackathons/${id}`, 'DELETE')).status, 200);
+    assert.equal(await db.collection('certificates').countDocuments({ hackathonId: new ObjectId(id) }), 0);
+  });
+
+  test('the search finds only what the person can open', async () => {
+    const [lead, other] = [await person('Findlead'), await person('Findother')];
+    const id = await hackathonOf(lead, { title: 'Zebrafish (2026) Jam', tasks: [{ id: 't1', title: 'Zebrafish task', completed: false, weight: 1 }] });
+    const find = async (who: typeof lead, q: string) => (await who.call(`/api/search?q=${encodeURIComponent(q)}`)).body;
+    const mine = await find(lead, 'zebraFISH');
+    assert.equal(mine.hackathons[0].url, `/dashboard/hackathons/${id}`);
+    assert.equal(mine.tasks[0].url, `/dashboard/hackathons/${id}?comments=t1`);
+    // Punctuation is text, not a pattern
+    assert.equal((await find(lead, '(2026)')).hackathons.length, 1);
+    assert.equal((await find(lead, '.*')).hackathons.length, 0);
+    assert.deepEqual(await find(other, 'zebrafish'), { hackathons: [], tasks: [], projects: [], people: [] });
+    assert.equal((await fetch(`${base}/api/search?q=zebra`)).status, 401);
+  });
+
+  test('a link preview picture must be a small JPEG from the owner, and goes when the page does', async () => {
+    const owner = await person('Cardowner');
+    const { ObjectId } = await import('mongodb');
+    const db = client!.db(`hackcrew_test_${process.pid}`);
+    const { expiresAt: _expiresAt, ...rest } = (await db.collection('projects').findOne({ _id: new ObjectId(a.project.id as string) }))!;
+    const _id = new ObjectId();
+    await db.collection('projects').insertOne({ ...rest, _id, ownerId: new ObjectId(owner.id), memberIds: [], hackathonId: null });
+    const id = _id.toHexString();
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200)]);
+    let signature = '';
+    const put = (data: Buffer, who = owner) => who.call(`/api/projects/${id}/showcase/card`, 'PUT', { signature, jpeg: data.toString('base64') });
+    assert.equal((await put(jpeg)).status, 400);
+    const on = await owner.call(`/api/projects/${id}/showcase`, 'PUT', { on: true, screenshots: [] });
+    assert.equal(on.status, 200);
+    assert.equal(on.body.card.stale, true);
+    signature = on.body.card.signature;
+    assert.equal((await put(Buffer.from('<script>alert(1)</script>'.repeat(10)))).status, 400);
+    assert.equal((await put(Buffer.concat([jpeg, Buffer.alloc(400 * 1024)]))).status, 400);
+    assert.equal((await put(jpeg, await person('Cardother'))).status, 404);
+    assert.equal((await put(jpeg)).status, 200);
+    const picture = await fetch(`${base}/api/showcase/${id}/card.jpg`);
+    assert.equal(picture.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await picture.arrayBuffer()), jpeg);
+    // Anything on it that changes or is hidden takes the picture away until it is drawn again
+    await db.collection('projects').updateOne({ _id }, { $set: { title: 'Renamed' } });
+    assert.equal((await fetch(`${base}/api/showcase/${id}/card.jpg`)).status, 404);
+    await owner.call(`/api/projects/${id}/showcase`, 'PUT', { on: false, screenshots: [] });
+    assert.equal((await fetch(`${base}/api/showcase/${id}/card.jpg`)).status, 404);
+    assert.equal(await db.collection('preview_cards').countDocuments({ _id }), 0);
   });
 });

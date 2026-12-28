@@ -252,44 +252,43 @@ export const TeamActivityPanel: React.FC<Props> = ({ hackathon }) => {
             </div>
           </div>
 
-          {activity && (
-            <div className="mt-4 rounded-xl border border-rule px-4 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold">Day summary</h3>
-                <div className="flex items-center gap-2">
-                  <label className="sr-only" htmlFor="summary-day">
-                    Day
-                  </label>
-                  <select
-                    id="summary-day"
-                    value={summaryDay}
-                    onChange={(e) => setSummaryDay(Number(e.target.value) as 0 | 1)}
-                    className="field tap w-auto py-1 pr-8 text-sm"
-                  >
-                    <option value={0}>Today</option>
-                    <option value={1}>Yesterday</option>
-                  </select>
-                  <button
-                    type="button"
-                    className="btn btn-secondary text-sm py-1.5"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(daySummary.text);
-                        setCopied(true);
-                        setTimeout(() => setCopied(false), 2000);
-                      } catch {
-                        /* the text stays selectable below */
-                      }
-                    }}
-                  >
-                    <Copy className="w-4 h-4" />
-                    {copied ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
+          {/* Its room is kept while loading, so the page below does not move under someone's finger */}
+          <div className={`mt-4 rounded-xl border border-rule px-4 py-3 ${activity ? '' : 'invisible'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Day summary</h3>
+              <div className="flex items-center gap-2">
+                <label className="sr-only" htmlFor="summary-day">
+                  Day
+                </label>
+                <select
+                  id="summary-day"
+                  value={summaryDay}
+                  onChange={(e) => setSummaryDay(Number(e.target.value) as 0 | 1)}
+                  className="field tap w-auto py-1 pr-8 text-sm"
+                >
+                  <option value={0}>Today</option>
+                  <option value={1}>Yesterday</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-secondary text-sm py-1.5"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(daySummary.text);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2000);
+                    } catch {
+                      /* the text stays selectable below */
+                    }
+                  }}
+                >
+                  <Copy className="w-4 h-4" />
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
               </div>
-              <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm text-ink-2">{daySummary.text}</pre>
             </div>
-          )}
+            <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm text-ink-2">{daySummary.text}</pre>
+          </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-ink-3">
             <p className="min-h-4 text-ink-2" aria-live="polite">

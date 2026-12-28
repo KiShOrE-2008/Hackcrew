@@ -7,6 +7,7 @@ import { api, type CurrentUser } from '@/lib/api';
 import { AppNotification } from '@/lib/types';
 import { getInitials } from '@/lib/utils';
 import { NotificationDrawer } from './NotificationDrawer';
+import { openSearch } from '@/lib/search';
 import { InstallButton } from './InstallApp';
 import { relinkPush, unlinkPushOnSignOut } from '@/lib/push';
 
@@ -103,6 +104,29 @@ export const Navbar: React.FC<NavbarProps> = ({ onAddHackathon, searchQuery, onS
     };
   }, [loadNotifications]);
 
+  // Ctrl+K (or Cmd+K) opens the search over everything
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'k' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      openSearch();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const searchButton = (className: string) => (
+    <button
+      type="button"
+      onClick={openSearch}
+      className={`icon-btn ${className}`}
+      aria-label="Search everything"
+      aria-keyshortcuts="Control+K Meta+K"
+      title="Search everything (Ctrl+K)"
+    >
+      <Search className="w-[18px] h-[18px]" />
+    </button>
+  );
+
   // Unread chat messages show on the tab that leads to them
   const chats = useUnread();
   const chatCount = (to: string) => {
@@ -158,7 +182,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onAddHackathon, searchQuery, onS
 
   const needsVerification = user && !user.isDemo && !user.emailVerified;
 
-  // In the header row from 640px; phones get it on a row of its own, where it has room to type
+  // In the header row from 640px; on a row of its own on phones, and on small laptops where the row is full of links
   const searchBox = (className: string) => (
     <label
       className={`${className} min-w-0 items-center gap-2 bg-surface border border-rule rounded-lg px-3 h-9 tap focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft transition`}
@@ -194,9 +218,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onAddHackathon, searchQuery, onS
             ))}
           </nav>
 
-          {onSearchChange && searchBox('hidden sm:flex flex-1 max-w-sm')}
+          {onSearchChange && searchBox('hidden sm:flex lg:hidden xl:flex flex-1 max-w-sm')}
 
           <div className="ml-auto flex items-center gap-1 sm:gap-2 shrink-0">
+            {searchButton('hidden lg:inline-flex')}
             <InstallButton />
             <button
               onClick={() => {
@@ -237,11 +262,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onAddHackathon, searchQuery, onS
           </div>
         </div>
 
-        {onSearchChange && <div className="sm:hidden px-4 pb-2.5">{searchBox('flex w-full')}</div>}
+        {onSearchChange && <div className="sm:hidden lg:block xl:hidden px-4 sm:px-6 pb-2.5">{searchBox('flex w-full')}</div>}
 
         {/* Phones and tablets: the main links get their own row */}
         <nav aria-label="Main" className="lg:hidden border-t border-rule">
           <div className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 py-1.5 flex gap-1 overflow-x-auto">
+            {searchButton('shrink-0')}
             {[...NAV_ITEMS, ...(user?.isAdmin ? [{ to: '/admin', label: 'Admin' }] : [])].map((item) => (
               <NavLink key={item.to} to={item.to} className={navClass} end={item.to !== '/projects'} onClick={onNavClick(item.to)}>
                 {item.label}

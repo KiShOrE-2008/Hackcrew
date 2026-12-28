@@ -21,6 +21,7 @@ import { DiscoverPanel } from '@/components/hackathon/DiscoverPanel';
 import { StarterTasks } from '@/components/hackathon/StarterTasks';
 import { TeamChat } from '@/components/TeamChat';
 import { MoneyPanel } from '@/components/hackathon/MoneyPanel';
+import { FreeTimePanel } from '@/components/hackathon/FreeTimePanel';
 import { IdeaBoard } from '@/components/hackathon/IdeaBoard';
 import { STATUS_META, describeDeadline, formatDate, generateId, isOverdue } from '@/lib/utils';
 import { ErrorScreen } from '@/components/ErrorScreen';
@@ -495,16 +496,21 @@ export default function HackathonDetailPage() {
               />
             </section>
 
+            {!finished && <FreeTimePanel hackathon={hackathon} onToast={addToast} />}
+
             <TeamActivityPanel hackathon={hackathon} />
 
             <SubmissionChecklist
               key={`sub-${hackathon.version}`}
+              hackathonId={hackathon.id}
               links={hackathon.submission}
               onSave={(submission) => save({ submission }, ['Links saved', 'The submission checklist was updated.'])}
             />
 
             <ResultPanel
               key={`result-${hackathon.version}`}
+              hackathonId={hackathon.id}
+              userId={me?.id ?? null}
               result={hackathon.result}
               onSave={(result) => save({ result }, ['Result saved', 'It now counts in your stats.'])}
             />

@@ -3,15 +3,19 @@ import {
   AppNotification,
   AttachmentView,
   BoardColumn,
+  CertificateView,
   ChatMessage,
   CommentView,
   DiscoverEvent,
+  FreeRange,
   FriendsOverview,
   GitHubAccess,
   GitHubRepoChoice,
   HackathonMoney,
   HackathonView,
+  JoinLink,
   LeaderboardRow,
+  LinkCheck,
   Milestone,
   MyProjectTask,
   MyTask,
@@ -24,8 +28,10 @@ import {
   ProfileSettings,
   PublicProfile,
   PublicProject,
+  SearchResults,
   ShowcaseSettings,
   TeamActivity,
+  TeammateHours,
   TeammateCandidate,
   TeamInvite,
 } from './types';
@@ -396,6 +402,29 @@ export const api = {
     request<{ money: HackathonMoney }>(hackathonUrl(id, `/expenses/${encodeURIComponent(expenseId)}`), send('DELETE')).then((r) => r.money),
   saveMoney: (id: string, settings: Pick<HackathonMoney, 'currency' | 'prize'>) =>
     request<{ money: HackathonMoney }>(hackathonUrl(id, '/money'), send('PUT', settings)).then((r) => r.money),
+  // The team lead's join code; null when there is none
+  joinLink: (id: string) => request<{ link: JoinLink | null }>(hackathonUrl(id, '/join-link')).then((r) => r.link),
+  createJoinLink: (id: string) => request<{ link: JoinLink }>(hackathonUrl(id, '/join-link'), send('POST')).then((r) => r.link),
+  deleteJoinLink: (id: string) => request<{ ok: true }>(hackathonUrl(id, '/join-link'), send('DELETE')),
+  teamHours: (id: string) =>
+    request<{ people: TeammateHours[] }>(hackathonUrl(id, '/availability'), { background: true }).then((r) => r.people),
+  saveMyHours: (id: string, ranges: FreeRange[]) =>
+    request<{ people: TeammateHours[] }>(hackathonUrl(id, '/availability'), { ...send('PUT', { ranges }), background: true }).then((r) => r.people),
+  checkLinks: (id: string) => request<{ checks: LinkCheck[] }>(hackathonUrl(id, '/check-links'), send('POST')).then((r) => r.checks),
+  certificates: (hackathonId: string) =>
+    request<{ certificates: CertificateView[]; uploads: boolean }>(`/api/certificates/list/${encodeURIComponent(hackathonId)}`, { background: true }),
+  addCertificate: (
+    hackathonId: string,
+    certificate: { name: string; onProfile: boolean; link?: string; file?: { url: string; pathname: string } }
+  ) =>
+    request<{ certificate: CertificateView }>(`/api/certificates/${encodeURIComponent(hackathonId)}`, send('POST', certificate)).then(
+      (r) => r.certificate
+    ),
+  showCertificate: (id: string, onProfile: boolean) =>
+    request<{ ok: true }>(`/api/certificates/${encodeURIComponent(id)}`, send('PATCH', { onProfile })),
+  deleteCertificate: (id: string) => request<{ ok: true }>(`/api/certificates/${encodeURIComponent(id)}`, send('DELETE')),
+  // Not remembered: every letter typed is a search of its own
+  searchEverything: (q: string) => request<SearchResults>(`/api/search?q=${encodeURIComponent(q)}`, { background: true, live: true }),
   chat: (kind: 'hackathon' | 'project', id: string, query: { since?: string; before?: string; here?: boolean }) => {
     const q = new URLSearchParams({
       ...(query.since ? { since: query.since } : {}),
@@ -536,6 +565,9 @@ export const api = {
   showcase: (id: string) => request<ShowcaseSettings>(projectUrl(id, '/showcase')),
   saveShowcase: (id: string, settings: { on: boolean; screenshots: string[] }) =>
     request<ShowcaseSettings>(projectUrl(id, '/showcase'), send('PUT', settings)),
+  previewCardUrl: (id: string) => `/api/showcase/${encodeURIComponent(id)}/card.jpg`,
+  savePreviewCard: (id: string, signature: string, jpeg: string) =>
+    request<ShowcaseSettings>(projectUrl(id, '/showcase/card'), { ...send('PUT', { signature, jpeg }), background: true }),
   publicProfile: (handle: string) =>
     request<{ profile: PublicProfile }>(`/api/profile/${encodeURIComponent(handle)}`).then((r) => r.profile),
 
@@ -642,7 +674,7 @@ export const api = {
   myProjectTasks: () => request<{ tasks: MyProjectTask[] }>('/api/projects/my-tasks').then((r) => r.tasks),
 
   getInvite: (token: string) =>
-    request<{ hackathonTitle: string; teamName: string; inviterName: string; email: string }>(
+    request<{ hackathonTitle: string; teamName: string; inviterName: string; email: string | null }>(
       `/api/invites/${encodeURIComponent(token)}`
     ),
   acceptInvite: (token: string) =>

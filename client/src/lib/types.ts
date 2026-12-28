@@ -147,6 +147,59 @@ export interface DiscoverEvent {
   addedHackathonId: string | null;
 }
 
+/** The code and link anyone can join a hackathon's team with; the QR code holds the link */
+export interface JoinLink {
+  // "ABCD-EFGH"
+  code: string;
+  url: string;
+  expiresAt: string;
+}
+
+/** A stretch of free time: start and end in minutes since 1970, so it means the same in every time zone */
+export type FreeRange = [start: number, end: number];
+
+/** A teammate who has joined, and when they are free. ranges is null until they have marked something */
+export interface TeammateHours {
+  operativeId: string;
+  name: string;
+  isMe: boolean;
+  ranges: FreeRange[] | null;
+}
+
+/** What the submission check found out about one link */
+export interface LinkCheck {
+  key: keyof SubmissionLinks;
+  // private: it opens only for people who are signed in or invited. unsure: the site refuses automatic checks
+  state: 'ok' | 'missing' | 'private' | 'broken' | 'unsure';
+  message: string;
+}
+
+/** Someone's certificate from a hackathon, as their team sees it */
+export interface CertificateView {
+  id: string;
+  name: string;
+  personName: string;
+  // Where it opens: the organiser's page, or the uploaded file
+  href: string;
+  mine: boolean;
+  onProfile: boolean;
+}
+
+/** One hit of the search over everything */
+export interface SearchHit {
+  id: string;
+  title: string;
+  detail: string;
+  url: string;
+}
+
+export interface SearchResults {
+  hackathons: SearchHit[];
+  tasks: SearchHit[];
+  projects: SearchHit[];
+  people: SearchHit[];
+}
+
 /** A file attached to a hackathon task or a project card */
 export interface AttachmentView {
   id: string;
@@ -257,6 +310,8 @@ export interface ProfileHackathon {
   // null while it is not submitted
   submittedAt: string | null;
   projectUrl: string;
+  // The person's own certificates; a public profile has only the ones they chose to show
+  certificates?: { id: string; name: string; href: string }[];
   // Only sent to the owner of the profile: whether it is left off the public page
   hidden?: boolean;
 }
@@ -606,6 +661,8 @@ export interface PublicProject {
 export interface ShowcaseSettings {
   on: boolean;
   images: { id: string; name: string; picked: boolean }[];
+  // What the picture in link previews shows, and whether the saved one is out of date
+  card: { signature: string; stale: boolean; title: string; tagline: string; award: string; imageId: string | null };
 }
 
 export interface ToastMessage {

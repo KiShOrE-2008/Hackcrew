@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router';
-import { ExternalLink, Trophy } from 'lucide-react';
+import { Award, ExternalLink, Trophy } from 'lucide-react';
 import { ProfileHackathon } from '@/lib/types';
 import { OUTCOME_LABEL } from '@/lib/hackathon';
 
@@ -72,6 +72,24 @@ export const ProfileHackathonList: React.FC<Props> = ({ hackathons, onToggleHidd
                 {h.result.placement && h.result.prize && ', '}
                 {h.result.prize && <span className="font-medium">prize: {h.result.prize}</span>}
               </p>
+            )}
+
+            {(h.certificates ?? []).length > 0 && (
+              <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+                {h.certificates!.map((c) => (
+                  <li key={c.id} className="min-w-0">
+                    <a
+                      href={c.href}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="tap-area inline-flex max-w-full items-center gap-1 text-sm text-accent hover:underline"
+                    >
+                      <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{c.name}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
             )}
 
             {h.projectUrl && (

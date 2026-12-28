@@ -119,6 +119,8 @@ export const env = {
   // For tests only: a stand-in for github.com's sign-in pages (the API address is GITHUB_API_URL above)
   githubOauthUrl: (process.env.GITHUB_OAUTH_URL || 'https://github.com').replace(/\/$/, ''),
   allowAnyPushEndpoint: !isProduction && process.env.PUSH_ALLOW_ANY_ENDPOINT === 'true',
+  // For tests only: lets the submission check open links on this computer
+  linkCheckAllowLocal: !isProduction && process.env.LINK_CHECK_ALLOW_LOCAL === 'true',
   // How often the server itself checks for reminder emails to send; 0 turns the built-in check off
   reminderIntervalMinutes: Number(process.env.REMINDER_INTERVAL_MINUTES ?? 15),
 };
