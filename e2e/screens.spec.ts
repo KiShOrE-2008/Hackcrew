@@ -209,3 +209,55 @@ test.describe('home page', () => {
     await expect(page.getByText('You are using a demo account.')).toBeVisible();
   });
 });
+
+test('a long name, username and email stay inside the profile card', async ({ browser, playwright, baseURL }) => {
+  const api = await playwright.request.newContext({ baseURL });
+  const id = Date.now().toString(36);
+  const email = `a-rather-long-address-without-a-break-anywhere-${id}@university-of-somewhere.example.test`;
+  const made = await api.post('/api/auth/signup', { data: { name: 'Sowmiya Ramesh Venkataramanan The Twenty-Ninth', email, password: 'password-1' } });
+  expect(made.status()).toBe(201);
+  const page = await (await browser.newContext({ storageState: await api.storageState() })).newPage();
+  for (const width of [320, 768, 1024, 1366]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/profile');
+    const card = page.getByRole('region', { name: 'Your profile' });
+    await expect(card.getByText(email)).toBeVisible();
+    const outside = await card.evaluate((el) => {
+      const right = el.getBoundingClientRect().right;
+      return [...el.querySelectorAll('*')].filter((c) => c.getBoundingClientRect().right > right).map((c) => c.textContent);
+    });
+    expect(outside, `at ${width}px`).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `at ${width}px`).toBeLessThanOrEqual(0);
+    await card.screenshot({ path: `test-results/screens/profile-card-${width}.png` });
+  }
+  await page.context().close();
+  await api.dispose();
+});
+
+for (const size of [SIZES[0], SIZES[1], { name: 'phone-sideways', width: 844, height: 390, touch: true }, SIZES[4]]) {
+  test(`the hackathon forms fit at ${size.name}, with their buttons always in view`, async ({ browser }) => {
+    const context = await openContext(browser, size);
+    const page = await context.newPage();
+    const check = async (name: string, button: string) => {
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByRole('button', { name: button })).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+      await page.waitForTimeout(400); // the opening animation
+      expect(await findLayoutProblems(page)).toEqual([]);
+      if (size.touch) expect((await findSmallTargets(page)) ?? []).toEqual([]);
+      await page.screenshot({ path: `test-results/screens/form-${name}-${size.name}.png` });
+    };
+    await page.goto('/dashboard');
+    await page.getByRole('button', { name: 'Add hackathon' }).first().click();
+    await check('add', 'Add hackathon');
+    await page.getByRole('button', { name: 'Add more details' }).click();
+    await check('add-more', 'Add hackathon');
+    await page.goto(`/dashboard/hackathons/${demo.hackathonId}`);
+    await page.getByRole('button', { name: 'Edit details' }).click();
+    for (const tab of ['Basics', 'Dates', 'Problem statement']) {
+      await page.getByRole('tab', { name: tab }).click();
+      await check(`edit-${tab.split(' ')[0].toLowerCase()}`, 'Save changes');
+    }
+    await context.close();
+  });
+}

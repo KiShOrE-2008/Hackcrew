@@ -67,7 +67,7 @@ export const TeamPanel: React.FC<Props> = ({
   return (
     <section aria-labelledby="team-heading" className="bg-surface border border-rule rounded-2xl">
       <div className="flex items-baseline justify-between px-5 pt-5 pb-3">
-        <h2 id="team-heading" className="font-display text-lg font-semibold">
+        <h2 id="team-heading" tabIndex={-1} className="outline-none font-display text-lg font-semibold">
           Team
         </h2>
         <span className="text-sm text-ink-3">{hackathon.operatives.length} people</span>

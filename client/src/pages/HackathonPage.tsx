@@ -5,10 +5,10 @@ import { HackathonView, PersonSummary, TaskView, ToastMessage, HackathonStatus }
 import { api, ApiError, conflictCopy, type CurrentUser } from '@/lib/api';
 import { Navbar } from '@/components/Navbar';
 import { TaskChecklist, type TaskDraft } from '@/components/TaskChecklist';
-import { HackathonFormModal } from '@/components/HackathonFormModal';
+import { HackathonFormModal, type HackathonFormTab } from '@/components/HackathonFormModal';
 import { ToastContainer } from '@/components/ToastContainer';
 import { SubmissionChecklist } from '@/components/hackathon/SubmissionChecklist';
-import { countdownTarget, submissionReadiness } from '@/lib/hackathon';
+import { countdownTarget, problemStatementOf, submissionReadiness } from '@/lib/hackathon';
 import { ResultPanel } from '@/components/hackathon/ResultPanel';
 import { RetroPanel } from '@/components/hackathon/RetroPanel';
 import { PitchCountdown } from '@/components/hackathon/PitchCountdown';
@@ -21,6 +21,7 @@ import { DiscoverPanel } from '@/components/hackathon/DiscoverPanel';
 import { StarterTasks } from '@/components/hackathon/StarterTasks';
 import { TeamChat } from '@/components/TeamChat';
 import { MoneyPanel } from '@/components/hackathon/MoneyPanel';
+import { SetupList } from '@/components/hackathon/SetupList';
 import { FreeTimePanel } from '@/components/hackathon/FreeTimePanel';
 import { IdeaBoard } from '@/components/hackathon/IdeaBoard';
 import { STATUS_META, describeDeadline, formatDate, generateId, isOverdue } from '@/lib/utils';
@@ -48,7 +49,9 @@ export default function HackathonDetailPage() {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [isEditOpen, setIsEditOpen] = useState(false);
+  // The edit form's open tab; null while it is closed
+  const [editTab, setEditTab] = useState<HackathonFormTab | null>(null);
+  const closeEdit = useCallback(() => setEditTab(null), []);
   const [countdownOpen, setCountdownOpen] = useState(false);
   const closeCountdown = useCallback(() => setCountdownOpen(false), []);
   // Captured once per mount so renders stay pure
@@ -355,7 +358,7 @@ export default function HackathonDetailPage() {
               {hackathon.title}
             </h1>
             <p className="mt-2 text-ink-2">
-              Team {hackathon.teamName}, {hackathon.domain} track, {MODE_LABEL[hackathon.mode ?? 'online']}.
+              {[`Team ${hackathon.teamName}`, hackathon.domain && `${hackathon.domain} track`, hackathon.mode && MODE_LABEL[hackathon.mode]].filter(Boolean).join(', ')}.
             </p>
           </div>
 
@@ -382,7 +385,7 @@ export default function HackathonDetailPage() {
                 Countdown
               </button>
             )}
-            <button onClick={() => setIsEditOpen(true)} className="btn btn-secondary">
+            <button onClick={() => setEditTab('basics')} className="btn btn-secondary">
               <Pencil className="w-4 h-4" />
               Edit details
             </button>
@@ -399,6 +402,12 @@ export default function HackathonDetailPage() {
             )}
           </div>
         </div>
+
+        {me && !finished && (
+          <div className="mt-6 empty:hidden">
+            <SetupList key={hackathon.id} hackathon={hackathon} canInvite={isOwner && canEmail} onEdit={setEditTab} />
+          </div>
+        )}
 
         {/* Time used vs work done */}
         <section
@@ -452,7 +461,16 @@ export default function HackathonDetailPage() {
                   <span className="text-xs font-medium text-ink-2 bg-sunken rounded-md px-2 py-1">{hackathon.psId}</span>
                 )}
               </div>
-              <p className="mt-3 text-ink leading-relaxed max-w-prose whitespace-pre-line">{hackathon.problemStatement}</p>
+              {problemStatementOf(hackathon) ? (
+                <p className="mt-3 text-ink leading-relaxed max-w-prose whitespace-pre-line">{problemStatementOf(hackathon)}</p>
+              ) : (
+                <>
+                  <p className="mt-2 text-sm text-ink-3">Nothing here yet. Add it once the organisers release it.</p>
+                  <button type="button" onClick={() => setEditTab('problem')} className="btn btn-secondary mt-3">
+                    Add problem statement
+                  </button>
+                </>
+              )}
             </section>
 
             <section aria-labelledby="tasks-heading" className="bg-surface border border-rule rounded-2xl">
@@ -525,7 +543,7 @@ export default function HackathonDetailPage() {
           </div>
 
           <aside className="space-y-6">
-            <DetailsPanel hackathon={hackathon} />
+            <DetailsPanel hackathon={hackathon} onEditDates={() => setEditTab('dates')} />
             <ProjectPanel hackathon={hackathon} onToast={addToast} />
             <DiscoverPanel
               hackathon={hackathon}
@@ -564,10 +582,11 @@ export default function HackathonDetailPage() {
       {countdownOpen && <PitchCountdown hackathon={hackathon} onClose={closeCountdown} />}
 
       <HackathonFormModal
-        isOpen={isEditOpen}
+        isOpen={editTab !== null}
+        tab={editTab ?? undefined}
         hackathon={hackathon}
-        onClose={() => setIsEditOpen(false)}
-        onSubmit={(updated) => save(updated, ['Changes saved', `${updated.title} has been updated.`])}
+        onClose={closeEdit}
+        onSubmit={(updated) => void save(updated, ['Changes saved', `${updated.title} has been updated.`])}
       />
 
       <ToastContainer toasts={toasts} onRemoveToast={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />

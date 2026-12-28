@@ -95,13 +95,11 @@ function ProfileCard({
         <span className="w-14 h-14 lg:w-16 lg:h-16 rounded-full bg-accent-soft text-accent text-lg lg:text-xl font-semibold flex items-center justify-center shrink-0">
           {getInitials(user.name)}
         </span>
-        <div className="min-w-0">
+        {/* The width keeps long names and addresses inside the card where it stacks */}
+        <div className="min-w-0 lg:w-full">
           <h1 className="font-display text-2xl lg:text-[1.625rem] font-semibold tracking-tight truncate">{user.name}</h1>
-          <p className="text-sm text-ink-2 truncate">
-            {user.username && <span className="text-ink">@{user.username}</span>}
-            {user.username && ' · '}
-            {user.isDemo ? 'demo account' : user.email}
-          </p>
+          {user.username && <p className="text-sm text-ink truncate">@{user.username}</p>}
+          <p className="text-sm text-ink-2 wrap-anywhere">{user.isDemo ? 'demo account' : user.email}</p>
         </div>
       </div>
 

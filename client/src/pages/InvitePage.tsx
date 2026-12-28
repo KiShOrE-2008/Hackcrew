@@ -80,7 +80,7 @@ export default function InvitePage() {
             {joining ? 'Joining…' : 'Accept and open the hackathon'}
           </button>
           <p className="mt-3 text-xs text-ink-3">
-            Signed in as {user.email}.
+            Signed in as <span className="wrap-anywhere">{user.email}</span>.
             {invite.email && user.email !== invite.email && ` The invite was sent to ${invite.email}.`}
           </p>
         </>

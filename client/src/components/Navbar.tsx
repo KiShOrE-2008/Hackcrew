@@ -240,7 +240,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onAddHackathon, searchQuery, onS
             </button>
 
             {onAddHackathon && (
-              <button onClick={onAddHackathon} className="btn btn-primary">
+              <button onClick={onAddHackathon} className="btn btn-primary" aria-label="Add hackathon">
                 <Plus className="w-4 h-4" />
                 <span className="hidden sm:inline">Add hackathon</span>
               </button>
@@ -295,7 +295,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onAddHackathon, searchQuery, onS
           <div className="bg-accent-soft text-ink border-t border-rule">
             <div className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
               <p>
-                <span className="font-semibold">Confirm your email address.</span> We sent a link to {user.email} so
+                <span className="font-semibold">Confirm your email address.</span> We sent a link to <span className="wrap-anywhere">{user.email}</span> so
                 you can reset your password if you ever forget it.
               </p>
               {verifySent === 'sent' ? (

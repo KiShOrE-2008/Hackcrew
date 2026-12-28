@@ -827,3 +827,65 @@ test('publishing a project draws its link preview picture, with the award', asyn
   expect((await request.get(`/api/showcase/${listed.projectId}/card.jpg`)).status()).toBe(404);
   await context.close();
 });
+
+test('a hackathon is added with three fields, and its page lists what is left to set up', async ({ browser }) => {
+  // The regular account: demo accounts cannot invite people
+  const context = await browser.newContext({ storageState: listed.storageState });
+  const page = await context.newPage();
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: 'Add hackathon' }).first().click();
+  const form = page.getByRole('dialog', { name: 'Add a hackathon' });
+  await expect(form.getByLabel('Hackathon name')).toBeFocused();
+  await expect(form.getByLabel('Your team name')).not.toHaveValue('');
+  await expect(form.getByLabel('Track')).toBeHidden();
+
+  // A mistake in the folded part opens it instead of failing silently
+  await form.getByLabel('Hackathon name').fill('Short Form Hack');
+  await form.getByRole('button', { name: 'In 48 hours' }).click();
+  await expect(form.getByLabel('Submission deadline')).not.toHaveValue('');
+  await form.getByRole('button', { name: 'Add more details' }).click();
+  await form.getByLabel('Event website').fill('not a link');
+  await form.getByRole('button', { name: 'Add more details' }).click();
+  await expect(form.getByLabel('Event website')).toBeHidden();
+  await form.getByRole('button', { name: 'Add hackathon' }).click();
+  await expect(form.getByLabel('Event website')).toBeFocused();
+  await form.getByLabel('Event website').fill('');
+
+  // When the server cannot save it, the form stays open with everything typed
+  await page.route('**/api/hackathons', (route) =>
+    route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { error: 'Try again in a moment.' } }) : route.continue()
+  );
+  await form.getByRole('button', { name: 'Add hackathon' }).click();
+  await expect(form.getByRole('alert')).toContainText('Try again in a moment.');
+  await expect(form.getByLabel('Hackathon name')).toHaveValue('Short Form Hack');
+  await page.unroute('**/api/hackathons');
+  await form.getByRole('button', { name: 'Add hackathon' }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Short Form Hack' })).toBeVisible();
+  const setup = page.getByRole('region', { name: 'Finish setting up' });
+  await expect(setup).toContainText('1 of 4 done');
+  await setup.getByRole('button', { name: 'Invite your team' }).click();
+  await expect(page.locator('#team-heading')).toBeInViewport();
+
+  // Each step opens the edit form on its tab; the tabs work from the keyboard
+  await setup.getByRole('button', { name: 'Add the problem statement' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit hackathon' });
+  await edit.getByLabel('Description').fill('Build something short.');
+  await edit.getByRole('tab', { name: 'Problem statement' }).press('ArrowRight');
+  await expect(edit.getByRole('tab', { name: 'Basics' })).toBeFocused();
+  await edit.getByLabel('Event website').fill('https://example.com');
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(setup).toContainText('3 of 4 done');
+  await expect(page.getByText('Build something short.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add a date' }).click();
+  await expect(edit.getByLabel('Final presentation')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await setup.getByRole('button', { name: 'Hide the setup list' }).click();
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Short Form Hack' })).toBeVisible();
+  await expect(setup).toBeHidden();
+
+  await listed.api.delete(`/api/hackathons/${page.url().split('/').pop()}`);
+  await context.close();
+});

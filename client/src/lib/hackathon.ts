@@ -29,3 +29,10 @@ export function countdownTarget(h: HackathonView, now = new Date()) {
   const next = options.find((o) => o.at && new Date(o.at) > now);
   return next ? { at: new Date(next.at!), label: next.label } : null;
 }
+
+// What the form used to save when it was left empty; older hackathons still have it
+const NO_STATEMENT = 'No problem statement provided.';
+
+/** The problem statement, or empty when nobody has added one */
+export const problemStatementOf = (h: Pick<HackathonView, 'problemStatement'>) =>
+  h.problemStatement.trim() === NO_STATEMENT ? '' : h.problemStatement.trim();

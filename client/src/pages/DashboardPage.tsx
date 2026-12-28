@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Navbar } from '@/components/Navbar';
 import { JoinWithCode } from '@/components/JoinWithCode';
 import { GettingStarted } from '@/components/GettingStarted';
@@ -44,6 +44,7 @@ const byUrgency = (a: HackathonView, b: HackathonView) => {
 };
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   // Coming back to this page shows the last list straight away while it refreshes
   const [hackathons, setHackathons] = useState<HackathonView[]>(() => api.cached.hackathons() ?? []);
   const [loaded, setLoaded] = useState(() => api.cached.hackathons() !== undefined);
@@ -87,11 +88,12 @@ export default function DashboardPage() {
   const handleCreateHackathon = async (draft: HackathonView) => {
     try {
       const created = await api.createHackathon(draft);
-      setHackathons((prev) => [created, ...prev]);
       announceChange();
-      addToast('Hackathon added', `${created.title} is now on your list.`, 'success');
+      // Its page lists what is left to set up
+      navigate(`/dashboard/hackathons/${created.id}`);
+      return null;
     } catch (err) {
-      addToast('Could not add hackathon', errorMessage(err), 'alert');
+      return errorMessage(err);
     }
   };
 
@@ -136,6 +138,11 @@ export default function DashboardPage() {
     clearBrowserSavedHackathons();
     setBrowserSaved([]);
   };
+
+  // The team of the newest hackathon this person leads, to start the next one with
+  const usualTeam = hackathons
+    .filter((h) => h.role !== 'member')
+    .reduce<HackathonView | null>((a, b) => (a && a.kickoffDate >= b.kickoffDate ? a : b), null)?.teamName;
 
   const query = searchQuery.trim().toLowerCase();
   const matchesSearch = (h: HackathonView) =>
@@ -328,13 +335,14 @@ export default function DashboardPage() {
         isOpen={isNewModalOpen}
         onClose={() => setIsNewModalOpen(false)}
         onSubmit={handleCreateHackathon}
+        teamName={usualTeam}
       />
 
       <HackathonFormModal
         isOpen={editingHackathon !== null}
         hackathon={editingHackathon}
         onClose={() => setEditingHackathon(null)}
-        onSubmit={handleUpdateHackathon}
+        onSubmit={(updated) => void handleUpdateHackathon(updated)}
       />
 
       <ToastContainer toasts={toasts} onRemoveToast={removeToast} />

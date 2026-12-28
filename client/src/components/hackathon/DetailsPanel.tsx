@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CalendarPlus, Download, ExternalLink } from 'lucide-react';
+import { CalendarPlus, Download, ExternalLink, Plus } from 'lucide-react';
 import { HackathonView } from '@/lib/types';
 import { api } from '@/lib/api';
 import { PRIORITY_LABEL, formatDate } from '@/lib/utils';
@@ -23,7 +23,7 @@ function googleCalendarUrl(title: string, iso: string, details: string) {
   return `https://calendar.google.com/calendar/render?${params}`;
 }
 
-export const DetailsPanel: React.FC<{ hackathon: HackathonView }> = ({ hackathon }) => {
+export const DetailsPanel: React.FC<{ hackathon: HackathonView; onEditDates: () => void }> = ({ hackathon, onEditDates }) => {
   // Captured once per mount so renders stay pure
   const [now] = useState(() => Date.now());
   const dates = KEY_DATES.flatMap(({ field, label }) => {
@@ -66,6 +66,12 @@ export const DetailsPanel: React.FC<{ hackathon: HackathonView }> = ({ hackathon
           );
         })}
       </ul>
+      {dates.length < KEY_DATES.length && (
+        <button type="button" onClick={onEditDates} className="btn btn-ghost text-sm mt-1 -ml-2">
+          <Plus className="w-4 h-4" />
+          Add a date
+        </button>
+      )}
       <a href={api.calendarUrl(hackathon.id)} className="btn btn-ghost text-sm mt-1 -ml-2">
         <Download className="w-4 h-4" />
         Download all dates (.ics)
@@ -73,7 +79,7 @@ export const DetailsPanel: React.FC<{ hackathon: HackathonView }> = ({ hackathon
 
       <dl className="mt-3 pt-3 border-t border-rule text-sm divide-y divide-rule">
         {[
-          ['Format', MODE_LABEL[hackathon.mode ?? 'online']],
+          ['Format', hackathon.mode ? MODE_LABEL[hackathon.mode] : 'Not set'],
           ['Priority', PRIORITY_LABEL[hackathon.priority]],
           ['Reference', hackathon.code],
         ].map(([label, value]) => (

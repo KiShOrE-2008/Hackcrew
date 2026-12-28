@@ -45,7 +45,8 @@ export const HackathonRow: React.FC<HackathonRowProps> = ({ hackathon: h, onEdit
           )}
         </div>
         <p className="text-sm text-ink-3 truncate mt-0.5">
-          {h.teamName} in {h.domain}
+          {h.teamName}
+          {h.domain && ` in ${h.domain}`}
         </p>
       </div>
 
