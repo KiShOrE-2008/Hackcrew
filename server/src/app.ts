@@ -31,8 +31,9 @@ import { githubRouter, githubWebhookRouter } from './routes/github.js';
 import { projectsRouter } from './routes/projects.js';
 import { pushRouter } from './routes/push.js';
 import { telegramRouter, telegramWebhookRouter } from './routes/telegram.js';
-import { discordChannelRouter, discordRouter, discordWebhookRouter } from './routes/discord.js';
+import { discordChannelRouter, discordProjectChannelRouter, discordRouter, discordWebhookRouter } from './routes/discord.js';
 import { aiRouter } from './routes/ai.js';
+import { importEventRouter } from './routes/import-event.js';
 import { apiRateLimit } from './rate-limit.js';
 import { sharePreview } from './share-preview.js';
 
@@ -71,12 +72,14 @@ app.use('/api/friends', friendsRouter);
 app.use('/api/friends', leaderboardRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/projects', showcaseSettingsRouter);
+app.use('/api/projects', discordProjectChannelRouter);
 app.use('/api/showcase', showcaseRouter);
 app.use('/api/github', githubRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/telegram', telegramRouter);
 app.use('/api/discord', discordRouter);
 app.use('/api/ai', aiRouter);
+app.use('/api/import-event', importEventRouter);
 app.use('/api/cron', cronRouter);
 // Settings the pages need at start: the public Sentry DSN, when error monitoring is on
 app.get('/api/client-config', (_req, res) => {

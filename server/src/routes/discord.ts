@@ -1,12 +1,12 @@
 /*
- * The Discord bot's address for commands, a person's own Discord link, and the channel a hackathon posts to.
- * The hackathon part is mounted on /api/hackathons after its sign-in check.
+ * The Discord bot's address for commands, a person's own Discord link, and the channel a hackathon or project posts
+ * to. The channel parts are mounted on /api/hackathons and /api/projects, after their sign-in checks.
  */
 import express, { Router, type Response } from 'express';
 import { ObjectId } from 'mongodb';
 import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
-import { botInviteUrl, discordReady, DiscordError, isFromDiscord } from '../discord.js';
+import { type BoardKind, botInviteUrl, cannotMessage, discord, discordReady, DiscordError, isFromDiscord, personKey, sendPrivately } from '../discord.js';
 import { handleInteraction } from '../discord-bot.js';
 import { accessFilter } from '../models.js';
 import { hit, tooMany } from '../rate-limit.js';
@@ -31,7 +31,7 @@ discordWebhookRouter.post('/', express.raw({ type: '*/*', limit: '1mb' }), async
 });
 
 /** Makes a one-time code, with the link that adds the bot; or answers with what is wrong */
-async function sendCode(res: Response, purpose: 'discord_link' | 'discord_channel', hackathonId?: ObjectId) {
+async function sendCode(res: Response, purpose: 'discord_link' | 'discord_channel', target: { hackathonId?: ObjectId; projectId?: ObjectId } = {}) {
   if (!discordReady()) {
     res.status(503).json({ error: 'The Discord bot is not set up on this server yet.' });
     return;
@@ -56,7 +56,7 @@ async function sendCode(res: Response, purpose: 'discord_link' | 'discord_channe
     res.status(502).json({ error });
     return;
   }
-  const code = await issueToken(userId, purpose, CODE_MINUTES * 60 * 1000, { hackathonId });
+  const code = await issueToken(userId, purpose, CODE_MINUTES * 60 * 1000, target);
   res.set('Cache-Control', 'no-store').status(201).json({ code, inviteUrl, minutes: CODE_MINUTES } satisfies DiscordCode);
 }
 
@@ -74,44 +74,107 @@ discordRouter.get('/', async (_req, res) => {
 discordRouter.post('/link', (_req, res) => sendCode(res, 'discord_link'));
 
 discordRouter.delete('/link', async (_req, res) => {
-  const { users } = await collections();
-  await users.updateOne({ _id: currentUserId(res) }, { $unset: { discord: '' } });
+  const userId = currentUserId(res);
+  const { users, pushDevices } = await collections();
+  await users.updateOne({ _id: userId }, { $unset: { discord: '' } });
+  await pushDevices.deleteMany({ userId, kind: 'discord' });
   res.json({ ok: true });
 });
 
-// --- A hackathon's channel -------------------------------------------------------------------------------------
+const MESSAGES_LIMIT = { name: 'discord-messages', max: 10, windowMs: 60 * 60 * 1000 };
+const CANNOT_MESSAGE =
+  "Discord won't let the bot message you. Join a server the bot is in, and in that server's Privacy Settings allow direct messages. Then try again.";
 
-export const discordChannelRouter = Router();
-
-async function find(id: string, filter: object, res: Response, error: string) {
-  const { hackathons } = await collections();
-  const doc = ObjectId.isValid(id) ? await hackathons.findOne({ _id: new ObjectId(id), ...filter }) : null;
-  if (!doc) res.status(404).json({ error });
-  return doc;
-}
-const LEAD_ONLY = 'Only the team lead can connect a Discord channel.';
-
-discordChannelRouter.get('/:id/discord', async (req, res) => {
-  const doc = await find(req.params.id, accessFilter(currentUserId(res)), res, 'Hackathon not found.');
-  if (!doc) return;
-  const channel: DiscordChannel | null = doc.discord ? { name: doc.discord.channelName, problem: doc.discord.problem ?? null } : null;
-  res.json({ ready: discordReady(), channel });
-});
-
-discordChannelRouter.post('/:id/discord', async (req, res) => {
-  const doc = await find(req.params.id, { ownerId: currentUserId(res) }, res, LEAD_ONLY);
-  if (!doc) return;
-  if (doc.expiresAt) {
-    res.status(403).json({ error: 'Demo accounts cannot connect Discord. Create an account to use it.' });
+// Turns private messages on: opens the chat and says hello there, so they are only on once one has arrived.
+// They are turned off like any other device (routes/push.ts)
+discordRouter.post('/messages', async (_req, res) => {
+  if (!discordReady()) {
+    res.status(503).json({ error: 'The Discord bot is not set up on this server yet.' });
     return;
   }
-  await sendCode(res, 'discord_channel', doc._id);
+  const userId = currentUserId(res);
+  const { users, pushDevices } = await collections();
+  const me = (await users.findOne({ _id: userId }, { projection: { discord: 1 } }))?.discord;
+  if (!me) {
+    res.status(409).json({ error: 'Link your Discord first.' });
+    return;
+  }
+  const { allowed, retryAfter } = await hit(MESSAGES_LIMIT, userId.toHexString());
+  if (!allowed) {
+    tooMany(res, retryAfter, 'Too many tries');
+    return;
+  }
+  let chatId: string;
+  let result: Awaited<ReturnType<typeof sendPrivately>>;
+  try {
+    chatId = (await discord<{ id: string }>('POST', '/users/@me/channels', { recipient_id: me.id })).id;
+    result = await sendPrivately(chatId, {
+      title: 'Private messages are on',
+      body: 'Your Hackcrew notifications arrive here from now on. Choose which ones, or turn them off, in Hackcrew.',
+      url: '/profile?section=notifications',
+    });
+  } catch (err) {
+    if (!cannotMessage(err)) console.error('Discord failed:', err instanceof Error ? err.message : err);
+    res.status(cannotMessage(err) ? 409 : 502).json({ error: cannotMessage(err) ? CANNOT_MESSAGE : 'Discord did not answer. Try again in a moment.' });
+    return;
+  }
+  if (result !== 'sent') {
+    res.status(result === 'gone' ? 409 : 502).json({ error: result === 'gone' ? CANNOT_MESSAGE : 'Discord did not answer. Try again in a moment.' });
+    return;
+  }
+  await pushDevices.updateOne(
+    { key: personKey(me.id) },
+    { $set: { userId, kind: 'discord', chatId, label: `Discord messages to ${me.name}` }, $setOnInsert: { _id: new ObjectId(), createdAt: new Date() } },
+    { upsert: true }
+  );
+  res.status(201).json({ ok: true });
 });
 
-discordChannelRouter.delete('/:id/discord', async (req, res) => {
-  const doc = await find(req.params.id, { ownerId: currentUserId(res) }, res, LEAD_ONLY);
-  if (!doc) return;
-  const { hackathons } = await collections();
-  await hackathons.updateOne({ _id: doc._id }, { $unset: { discord: '' } });
-  res.json({ ok: true });
-});
+// --- The channel of a hackathon or project ---------------------------------------------------------------------
+
+const WORDS = {
+  hackathon: { missing: 'Hackathon not found.', leadOnly: 'Only the team lead can connect a Discord channel.' },
+  project: { missing: 'Project not found.', leadOnly: 'Only the owner of the project can connect a Discord channel.' },
+};
+
+function channelRouter(kind: BoardKind) {
+  const router = Router();
+  const find = async (id: string, filter: object, res: Response, error: string) => {
+    const { hackathons, projects } = await collections();
+    const query = ObjectId.isValid(id) && { _id: new ObjectId(id), ...filter };
+    const doc = query && (await (kind === 'hackathon' ? hackathons.findOne(query) : projects.findOne(query)));
+    if (!doc) res.status(404).json({ error });
+    return doc || null;
+  };
+  const { missing, leadOnly } = WORDS[kind];
+
+  router.get('/:id/discord', async (req, res) => {
+    const doc = await find(req.params.id, accessFilter(currentUserId(res)), res, missing);
+    if (!doc) return;
+    const channel: DiscordChannel | null = doc.discord ? { name: doc.discord.channelName, problem: doc.discord.problem ?? null } : null;
+    res.json({ ready: discordReady(), channel });
+  });
+
+  router.post('/:id/discord', async (req, res) => {
+    const doc = await find(req.params.id, { ownerId: currentUserId(res) }, res, leadOnly);
+    if (!doc) return;
+    if (doc.expiresAt) {
+      res.status(403).json({ error: 'Demo accounts cannot connect Discord. Create an account to use it.' });
+      return;
+    }
+    await sendCode(res, 'discord_channel', kind === 'hackathon' ? { hackathonId: doc._id } : { projectId: doc._id });
+  });
+
+  router.delete('/:id/discord', async (req, res) => {
+    const doc = await find(req.params.id, { ownerId: currentUserId(res) }, res, leadOnly);
+    if (!doc) return;
+    const { hackathons, projects } = await collections();
+    const off = { $unset: { discord: '' as const } };
+    await (kind === 'hackathon' ? hackathons.updateOne({ _id: doc._id }, off) : projects.updateOne({ _id: doc._id }, off));
+    res.json({ ok: true });
+  });
+  return router;
+}
+
+export const discordChannelRouter = channelRouter('hackathon');
+export const discordProjectChannelRouter = channelRouter('project');

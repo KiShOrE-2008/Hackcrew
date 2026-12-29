@@ -24,7 +24,7 @@ Keep every hackathon you have registered for in one place. Hackcrew puts all you
 - **Notifications**: worked out from your data: deadlines in the coming week, deadlines missed, upcoming key dates, your tasks and project cards that are due, cards someone assigned to you, milestones coming up, being added to a project, and teammates joining.
 - **Device notifications**: deadlines, invitations, teammates joining, friend requests and cards assigned to you arrive on your phone or computer even when Hackcrew is closed, in browsers and in the Android app. Each kind can be switched off. See [Notifications](#notifications).
 - **Telegram bot**: connect a chat to get the same notifications in Telegram and ask it `/deadlines` or `/tasks`. See [Telegram bot](#telegram-bot).
-- **Discord bot**: post a hackathon's deadline reminders, finished tasks and new teammates in a channel, and ask the bot `/deadlines` or `/tasks`. See [Discord bot](#discord-bot).
+- **Discord bot**: connect a channel to a hackathon or project to get finished tasks, new teammates and (for hackathons) deadline reminders there. Add tasks with `/add`, finish or take them with a button in `/tasks`, see who has what with `/status`, and get your own notifications as private messages. See [Discord bot](#discord-bot).
 - **AI helpers**: tasks from the problem statement, a write-up draft and pitch practice questions, only when someone presses the button. See [AI helpers](#ai-helpers).
 - **Activity heatmap and public profile**: your profile page shows a year-long heatmap of the days you were taking part in hackathons. You can turn on a public profile at `/u/<your-name>` and share the link: anyone can open it without an account and see the heatmap and the hackathons you choose, with your team role, position (team lead or member), result and prize. See [Public profiles](#public-profiles).
 - **Usernames**: every account has a unique username (like `@kishore-k-v`), chosen at sign-up or made from the name. Sign in with it instead of your email; teammates see it on the team list; it is your public profile address. Change it under **Profile → Details**.
@@ -322,14 +322,26 @@ The code is in `server/src/telegram.ts` (calls to Telegram) and `server/src/tele
 
 ### Discord bot
 
-The team lead connects a channel from the hackathon's page (**Discord → Connect a channel**), and people link their own account under **Profile → Notifications**. Both give a one-time code to send the bot with `/connect` or `/link`. The bot cannot read messages; answers to `/deadlines` and `/tasks` are only shown to whoever asked.
+The team lead connects a channel from the hackathon's page, and the owner from the project's page (**Discord → Connect a channel**), and people link their own account under **Profile → Notifications**. Both give a one-time code to send the bot with `/connect` or `/link`. The bot cannot read messages, and its answers are only shown to whoever asked.
+
+| Command | What it does |
+| --- | --- |
+| `/add` | Adds a task to this channel's hackathon or project, or to the one named with `in` (Discord suggests yours as you type). |
+| `/tasks` | Your open tasks with **Done** buttons, and tasks nobody has taken with **I'll take** buttons. |
+| `/status` | Progress, time left, who has what, and what nobody has taken. |
+| `/deadlines` | What is due next. |
+| `/connect`, `/link`, `/unlink` | Connect this channel; link or unlink your account. |
+
+Every command and button checks that the person can still open that hackathon or project, and saves the same way as the website. One channel can be connected to several; `/add` and `/status` then ask for `in`.
+
+After linking, **Get private messages** sends the person the same notifications as their other devices, with the same topic switches. It is off until they press it. Discord only delivers these to people who share a server with the bot and allow direct messages there; when it refuses, private messages are switched off. They are stored as a device in `push_devices`.
 
 1. On [discord.com/developers/applications](https://discord.com/developers/applications), choose **New Application** and name it Hackcrew.
 2. Under **General Information**, copy the **Public Key** into `DISCORD_PUBLIC_KEY`.
 3. Under **Bot**, choose **Reset Token** and copy the token into `DISCORD_BOT_TOKEN`. It is secret: whoever has it controls the bot. Leave **Public Bot** on, or only you can add it to servers.
 4. Set both in Vercel and redeploy.
 
-Leave **Interactions Endpoint URL** empty: the first time someone asks for a code, the server registers the commands and points Discord at `/api/discord/interactions`. Discord can only reach a public https address, so commands do not work on localhost. The code is in `server/src/discord.ts` (calls to Discord, channel updates) and `server/src/discord-bot.ts` (commands).
+Leave **Interactions Endpoint URL** empty: the first time someone asks for a code (and with the daily `/api/cron/reminders` call), the server registers the commands and points Discord at `/api/discord/interactions`. Discord can only reach a public https address, so commands do not work on localhost. The code is in `server/src/discord.ts` (calls to Discord, channel updates), `server/src/discord-bot.ts` (answering Discord, connecting and linking) and `server/src/discord-tasks.ts` (task commands and buttons).
 
 ### AI helpers
 
@@ -337,6 +349,13 @@ Leave **Interactions Endpoint URL** empty: the first time someone asks for a cod
 2. Set it as `GROQ_API_KEY` in Vercel and redeploy.
 
 Groq's free plan has a small daily limit for the whole site, listed on your [limits page](https://console.groq.com/settings/limits). Each person gets 10 answers a day, and demo accounts none. The versions without AI keep working when the limit is reached. People's names, email addresses, chat, commits and links are never added to what is sent; email addresses typed into a description are removed. The code is in `server/src/groq.ts` and `server/src/routes/ai.ts`.
+
+## Adding a hackathon from a link
+
+**Add hackathon** has a box for an Unstop or Devpost link. It only fills in the form; nothing is saved until the person adds the hackathon.
+
+- **Unstop**: the server reads the name, format, registration deadline, team size and rounds from Unstop's public address. The person picks the round that ends with the submission. That address is not documented, so it can stop working; the form can always be filled in by hand.
+- **Devpost**: its terms do not allow other sites to read its pages, so the person pastes the page's text. The deadline is found in the browser, or with AI when `GROQ_API_KEY` is set.
 
 ## Rate limits
 
@@ -356,6 +375,7 @@ Limits that protect accounts are counted in MongoDB (the `rate_limits` collectio
 | All API requests | 600 per 5 minutes per signed-in account (per network when signed out) |
 | Emailing the team | Once every 10 minutes per hackathon |
 | GitHub refresh | Once every 30 seconds per project |
+| Event details read from Unstop links | 20 per 10 minutes per account |
 
 Limits per network are generous because everyone at a hackathon venue may share one Wi-Fi address; the per-account limits are what stop password guessing. The overall API limit is kept in memory (it runs on every request), so a restart gives a fresh allowance. To change any number, edit the constants at the top of `server/src/routes/auth.ts` and in `server/src/rate-limit.ts`.
 
@@ -655,8 +675,9 @@ All endpoints are under `/api`, take and return JSON, and report problems as `{ 
 | `POST` | `/api/telegram/link` | A one-time link that connects a Telegram chat to your account. |
 | `POST` | `/api/telegram/webhook` | Where Telegram delivers messages; needs the secret header set when the webhook was registered. |
 | `GET`, `POST`, `DELETE` | `/api/discord`, `/api/discord/link` | Your linked Discord account: see it, get a code, unlink it. |
-| `GET`, `POST`, `DELETE` | `/api/hackathons/:id/discord` | The hackathon's Discord channel: see it, get a code (team lead), disconnect it (team lead). |
-| `POST` | `/api/discord/interactions` | Where Discord sends commands; needs Discord's signature. |
+| `POST` | `/api/discord/messages` | Get your notifications as private Discord messages; remove the device to stop them. |
+| `GET`, `POST`, `DELETE` | `/api/hackathons/:id/discord`, `/api/projects/:id/discord` | The Discord channel of a hackathon or project: see it, get a code (lead or owner), disconnect it (lead or owner). |
+| `POST` | `/api/discord/interactions` | Where Discord sends commands and button presses; needs Discord's signature. |
 | `GET` | `/api/ai` | Whether the AI helpers are on, and how many answers you have left today. |
 | `POST` | `/api/ai/tasks/:hackathonId`, `/api/ai/write-up/:projectId`, `/api/ai/questions/:projectId` | An AI suggestion; nothing is saved. |
 | `GET` | `/api/profile/me` | Your profile settings and every hackathon you are on, with which ones are hidden. |

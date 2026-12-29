@@ -15,6 +15,7 @@ import { ProjectTeamPanel } from '@/components/project/ProjectTeamPanel';
 import { ActivityPanel } from '@/components/project/ActivityPanel';
 import { ProjectDetailsPanel } from '@/components/project/ProjectDetailsPanel';
 import { ProjectFormModal } from '@/components/project/ProjectFormModal';
+import { DiscordPanel } from '@/components/DiscordPanel';
 import { GitHubPanel } from '@/components/project/GitHubPanel';
 import { api, ApiError, type CurrentUser, type ProjectDetails } from '@/lib/api';
 import { BoardColumn, ProjectStatus, ProjectView, ToastMessage } from '@/lib/types';
@@ -428,6 +429,7 @@ export default function ProjectPage() {
               onWithdraw={(userId) => run(() => api.withdrawProjectInvite(id, userId), 'Could not withdraw the invitation')}
               onRemove={handleRemove}
             />
+            <DiscordPanel kind="project" id={id} canConnect={isOwner && Boolean(me && !me.isDemo)} />
             {isOwner && <ShowcasePanel projectId={id} isDemo={Boolean(me?.isDemo)} onToast={addToast} />}
           </aside>
         </div>

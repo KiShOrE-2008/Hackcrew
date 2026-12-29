@@ -15,8 +15,9 @@ export interface TokenDoc {
   tokenHash: string;
   // app_login only: hash of the secret the app keeps, so an intercepted code is useless on its own (PKCE)
   challenge?: string;
-  // discord_channel only: the hackathon whose updates the channel will get
+  // discord_channel only: the hackathon or project whose updates the channel will get
   hackathonId?: ObjectId;
+  projectId?: ObjectId;
   expiresAt: Date;
   createdAt: Date;
 }
@@ -30,7 +31,7 @@ export function newRawToken() {
 }
 
 /** Creates a single-use token, replacing any earlier one for the same purpose */
-export async function issueToken(userId: ObjectId, purpose: TokenPurpose, ttlMs: number, extra: Pick<TokenDoc, 'challenge' | 'hackathonId'> = {}) {
+export async function issueToken(userId: ObjectId, purpose: TokenPurpose, ttlMs: number, extra: Pick<TokenDoc, 'challenge' | 'hackathonId' | 'projectId'> = {}) {
   const { tokens } = await collections();
   const raw = newRawToken();
   await tokens.deleteMany({ userId, purpose });
@@ -41,6 +42,7 @@ export async function issueToken(userId: ObjectId, purpose: TokenPurpose, ttlMs:
     tokenHash: hashToken(raw),
     ...(extra.challenge ? { challenge: extra.challenge } : {}),
     ...(extra.hackathonId ? { hackathonId: extra.hackathonId } : {}),
+    ...(extra.projectId ? { projectId: extra.projectId } : {}),
     expiresAt: new Date(Date.now() + ttlMs),
     createdAt: new Date(),
   });

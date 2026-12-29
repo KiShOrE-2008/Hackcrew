@@ -21,7 +21,7 @@ import { DiscoverPanel } from '@/components/hackathon/DiscoverPanel';
 import { StarterTasks } from '@/components/hackathon/StarterTasks';
 import { TeamChat } from '@/components/TeamChat';
 import { MoneyPanel } from '@/components/hackathon/MoneyPanel';
-import { DiscordPanel } from '@/components/hackathon/DiscordPanel';
+import { DiscordPanel } from '@/components/DiscordPanel';
 import { SetupList } from '@/components/hackathon/SetupList';
 import { FreeTimePanel } from '@/components/hackathon/FreeTimePanel';
 import { IdeaBoard } from '@/components/hackathon/IdeaBoard';
@@ -562,7 +562,7 @@ export default function HackathonDetailPage() {
               onInviteByUsername={handleInviteByUsername}
               onRemove={handleRemove}
             />
-            <DiscordPanel hackathonId={hackathon.id} canConnect={isOwner && canEmail} />
+            <DiscordPanel kind="hackathon" id={hackathon.id} canConnect={isOwner && canEmail} />
             <MoneyPanel
               hackathon={hackathon}
               currentUserId={me?.id ?? null}

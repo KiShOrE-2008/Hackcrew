@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
 import { HackathonView, HackathonPriority, HackathonMode, HackathonStatus } from '@/lib/types';
 import { problemStatementOf } from '@/lib/hackathon';
+import { EventImport, type EventFill } from './EventImport';
 import { generateCode, generateId, toDateTimeLocal } from '@/lib/utils';
 
 export type HackathonFormTab = 'basics' | 'dates' | 'problem';
@@ -101,9 +102,40 @@ const HackathonForm: React.FC<HackathonFormProps> = ({ hackathon, startTab, team
   const [shortlistDate, setShortlistDate] = useState(toDateTimeLocal(hackathon?.shortlistDate ?? null));
   const [finalPresentationDate, setFinalPresentationDate] = useState(toDateTimeLocal(hackathon?.finalPresentationDate ?? null));
   const [websiteLink, setWebsiteLink] = useState(hackathon?.websiteLink ?? '');
+  // What an event link filled in, so a second link does not leave the first one's dates behind
+  const [imported, setImported] = useState({ mode: '', registration: '', deadline: '' });
+  const [hasRegistration, setHasRegistration] = useState(false);
 
   // Keep a custom track selectable when editing a hackathon created with one
   const domainOptions = !domain || DOMAIN_OPTIONS.includes(domain) ? DOMAIN_OPTIONS : [domain, ...DOMAIN_OPTIONS];
+
+  /** Puts in what an event link gave, keeping what it did not */
+  const fillFrom = (found: EventFill) => {
+    const next = found.websiteLink ? { mode: '', registration: '', deadline: '' } : { ...imported };
+    if (found.websiteLink) {
+      setWebsiteLink(found.websiteLink);
+      if (imported.mode && mode === imported.mode) setMode('');
+      if (imported.registration && registrationDeadline === imported.registration) setRegistrationDeadline('');
+      if (imported.deadline && submissionDeadline === imported.deadline) setSubmissionDeadline('');
+    }
+    if (found.title) setTitle(found.title);
+    if (found.mode) {
+      setMode(found.mode);
+      next.mode = found.mode;
+    }
+    if (found.registrationDeadline) {
+      next.registration = toDateTimeLocal(found.registrationDeadline);
+      setRegistrationDeadline(next.registration);
+      setHasRegistration(true);
+    }
+    if (found.submissionDeadline) {
+      next.deadline = toDateTimeLocal(found.submissionDeadline);
+      setSubmissionDeadline(next.deadline);
+      setQuickDeadline(null);
+    }
+    setImported(next);
+    if (found.websiteLink || found.mode || found.registrationDeadline) setShowMore(true);
+  };
 
   /** Brings the first field that needs attention into view, wherever it is folded away, and says what is wrong */
   const showProblem = (form: HTMLFormElement) => {
@@ -286,6 +318,7 @@ const HackathonForm: React.FC<HackathonFormProps> = ({ hackathon, startTab, team
 
   const addBody = (
     <>
+      <EventImport onFill={fillFrom} isDeadline={(iso) => submissionDeadline !== '' && submissionDeadline === toDateTimeLocal(iso)} />
       {nameField}
       {teamField}
       <div>
@@ -340,6 +373,7 @@ const HackathonForm: React.FC<HackathonFormProps> = ({ hackathon, startTab, team
             {trackField}
             {formatField}
             {dateField('hf-kickoff', 'Kickoff', kickoffDate, setKickoffDate, 'sm:col-span-2')}
+            {hasRegistration && dateField('hf-registration', 'Registration closes', registrationDeadline, setRegistrationDeadline, 'sm:col-span-2')}
           </div>
         </div>
       </div>

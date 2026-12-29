@@ -50,10 +50,12 @@ export async function openTasksOf(userId: ObjectId) {
       const mine = new Set((h.operatives ?? []).filter((o) => o.userId === me).map((o) => o.id));
       return (h.tasks ?? [])
         .filter((t) => !t.completed && t.assigneeId && mine.has(t.assigneeId))
-        .map((t) => ({ title: t.title, dueDate: t.dueDate ?? null, source: h.title }));
+        .map((t) => ({ title: t.title, dueDate: t.dueDate ?? null, source: h.title, kind: 'hackathon' as const, parentId: h._id, id: t.id }));
     }),
     ...projectDocs.flatMap((p) =>
-      p.tasks.filter((t) => t.assigneeId === me && t.column !== 'done').map((t) => ({ title: t.title, dueDate: t.dueDate, source: p.title }))
+      p.tasks
+        .filter((t) => t.assigneeId === me && t.column !== 'done')
+        .map((t) => ({ title: t.title, dueDate: t.dueDate, source: p.title, kind: 'project' as const, parentId: p._id, id: t.id }))
     ),
   ].sort((a, b) => (a.dueDate ? Date.parse(a.dueDate) : Infinity) - (b.dueDate ? Date.parse(b.dueDate) : Infinity) || 0);
 }

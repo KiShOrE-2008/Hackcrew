@@ -1,5 +1,6 @@
 import { countQueued, eraseCount, eraseOffline, eraseSaved, isKept, ME_URL, patchMyTasks, queueChange, readSaved, save, saveChanged, sendQueued } from './offline';
 import {
+  AiEvent,
   AiQuestion,
   AiStatus,
   AiTask,
@@ -13,6 +14,7 @@ import {
   DiscordChannel,
   DiscordCode,
   DiscoverEvent,
+  EventImport,
   FreeRange,
   FriendsOverview,
   GitHubAccess,
@@ -222,6 +224,7 @@ function toInput(h: HackathonView) {
 
 const hackathonUrl = (id: string, rest = '') => `/api/hackathons/${encodeURIComponent(id)}${rest}`;
 const projectUrl = (id: string, rest = '') => `/api/projects/${encodeURIComponent(id)}${rest}`;
+const discordUrl = (kind: 'hackathon' | 'project', id: string) => (kind === 'project' ? projectUrl : hackathonUrl)(id, '/discord');
 
 /** Project fields the server accepts when creating or editing a project */
 export type ProjectDetails = Pick<
@@ -283,7 +286,7 @@ export type PushTopic = 'friends' | 'invites' | 'tasks' | 'deadlines' | 'activit
 
 export interface PushSettings {
   prefs: Record<PushTopic, boolean>;
-  devices: { id: string; kind: 'web' | 'fcm' | 'telegram'; key: string; label: string; createdAt: string }[];
+  devices: { id: string; kind: 'web' | 'fcm' | 'telegram' | 'discord'; key: string; label: string; createdAt: string }[];
 }
 
 let pushConfigOnce: Promise<PushConfig> | null = null;
@@ -426,14 +429,19 @@ export const api = {
     request<{ writeUp: AiWriteUp }>(`/api/ai/write-up/${encodeURIComponent(projectId)}`, send('POST')).then((r) => r.writeUp),
   aiQuestions: (projectId: string) =>
     request<{ questions: AiQuestion[] }>(`/api/ai/questions/${encodeURIComponent(projectId)}`, send('POST')).then((r) => r.questions),
+  aiEvent: (text: string) => request<{ event: AiEvent }>('/api/ai/event', send('POST', { text })).then((r) => r.event),
+  importEvent: (link: string) => request<{ event: EventImport }>('/api/import-event', send('POST', { link })).then((r) => r.event),
   // The person's own Discord, for the bot's commands
   discordAccount: () => request<{ ready: boolean; name: string | null }>('/api/discord', { background: true }),
   linkDiscord: () => request<DiscordCode>('/api/discord/link', send('POST')),
   unlinkDiscord: () => request<{ ok: true }>('/api/discord/link', send('DELETE')),
-  // The channel a hackathon's updates go to
-  hackathonDiscord: (id: string) => request<{ ready: boolean; channel: DiscordChannel | null }>(hackathonUrl(id, '/discord'), { background: true }),
-  connectHackathonDiscord: (id: string) => request<DiscordCode>(hackathonUrl(id, '/discord'), send('POST')),
-  disconnectHackathonDiscord: (id: string) => request<{ ok: true }>(hackathonUrl(id, '/discord'), send('DELETE')),
+  // Notifications as private messages from the bot; turned off by removing the device
+  startDiscordMessages: () => request<{ ok: true }>('/api/discord/messages', send('POST')),
+  // The channel the updates of a hackathon or project go to
+  discordChannel: (kind: 'hackathon' | 'project', id: string) =>
+    request<{ ready: boolean; channel: DiscordChannel | null }>(discordUrl(kind, id), { background: true }),
+  connectDiscordChannel: (kind: 'hackathon' | 'project', id: string) => request<DiscordCode>(discordUrl(kind, id), send('POST')),
+  disconnectDiscordChannel: (kind: 'hackathon' | 'project', id: string) => request<{ ok: true }>(discordUrl(kind, id), send('DELETE')),
   joinLink: (id: string) => request<{ link: JoinLink | null }>(hackathonUrl(id, '/join-link')).then((r) => r.link),
   createJoinLink: (id: string) => request<{ link: JoinLink }>(hackathonUrl(id, '/join-link'), send('POST')).then((r) => r.link),
   deleteJoinLink: (id: string) => request<{ ok: true }>(hackathonUrl(id, '/join-link'), send('DELETE')),

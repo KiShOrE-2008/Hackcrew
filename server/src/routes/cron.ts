@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { env } from '../env.js';
+import { botInviteUrl, discordReady } from '../discord.js';
 import { sendDueReminders } from '../reminders.js';
 import { sendActivityNudges } from '../nudges.js';
 import { sendEventReminders } from '../event-reminders.js';
@@ -27,5 +28,7 @@ cronRouter.all('/reminders', async (req, res) => {
   }
   // Weekly summaries, streak nudges and Discover reminders ride along, so no second schedule is needed
   const [reminders, nudges, events] = await Promise.all([sendDueReminders(), sendActivityNudges(), sendEventReminders()]);
+  // Discord learns new commands within a day of a deploy, even if nobody asks for a code
+  if (discordReady()) await botInviteUrl().catch((err) => console.error('Discord setup failed:', err instanceof Error ? err.message : err));
   res.json({ ...reminders, nudges, events });
 });

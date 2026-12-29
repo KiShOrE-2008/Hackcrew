@@ -49,6 +49,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
       }
     );
     await db.collection('hackathons').updateMany({ ownerId: _id }, { $unset: { expiresAt: '' } });
+    await db.collection('projects').updateMany({ ownerId: _id }, { $unset: { expiresAt: '' } });
     const now = Date.now();
     const commitLog = Array.from({ length: 5 }, (_, i) => ({ sha: `e2e${i}`, githubId: GITHUB_ID, at: new Date(now - i * 86_400_000).toISOString() }));
     await db
@@ -919,7 +920,7 @@ const noSideways = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
 test('a Discord channel and account are connected with codes, and finished tasks are posted', async ({ browser, baseURL, request }) => {
-  const discord = await standIn(apiPort(baseURL!) - 2, (path) => (path === '/applications/@me' ? { id: '500', interactions_endpoint_url: null } : {}));
+  const discord = await standIn(apiPort(baseURL!) - 2, (path) => (path === '/applications/@me' ? { id: '500', interactions_endpoint_url: null } : path === '/users/@me/channels' ? { id: '850' } : {}));
   const context = await browser.newContext({ storageState: listed.storageState });
   const page = await context.newPage();
   const command = (name: string, code: string) => {
@@ -953,11 +954,37 @@ test('a Discord channel and account are connected with codes, and finished tasks
     await tasks.locator('label').filter({ has: page.getByRole('checkbox', { checked: false }) }).first().click();
     await expect.poll(() => discord.seen.filter((r) => r.path === '/channels/800/messages').at(-1)?.body.content).toContain('finished');
 
+    // A project has one too
+    await page.goto(`/projects/${listed.projectId}`);
+    await expect(panel).toContainText('finished cards and new teammates');
+    await panel.getByRole('button', { name: 'Connect a channel' }).click();
+    expect((await command('connect', await panel.locator('code.select-all').innerText())).status()).toBe(200);
+    await expect(panel).toContainText('Finished cards and new teammates are posted in #hack-team');
+    await page.setViewportSize({ width: 320, height: 700 });
+    await noSideways(page);
+    await panel.scrollIntoViewIfNeeded();
+    await panel.screenshot({ path: 'test-results/screens/discord-project-320.png' });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await panel.screenshot({ path: 'test-results/screens/discord-project.png' });
+    await panel.getByRole('button', { name: 'Disconnect' }).click();
+    await expect(panel.getByRole('button', { name: 'Connect a channel' })).toBeVisible();
+
     await page.goto('/profile?section=notifications');
     await page.getByRole('button', { name: 'Link Discord' }).click();
     const code = page.locator('code.select-all');
     expect((await command('link', await code.innerText())).status()).toBe(200);
     await expect(page.getByText('Linked to asha.dev.')).toBeVisible();
+    await expect(page.getByText('Private messages are off.')).toBeVisible();
+    await page.getByRole('button', { name: 'Get private messages' }).click();
+    await expect(page.getByText('You get your notifications as private messages.')).toBeVisible();
+    expect(discord.seen.at(-1)!.path).toBe('/channels/850/messages');
+    await expect(page.getByText('Discord messages to asha.dev')).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 700 });
+    await noSideways(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole('region', { name: 'Notifications', exact: true }).screenshot({ path: 'test-results/screens/discord-messages.png' });
+    await page.getByRole('button', { name: 'Stop private messages' }).click();
+    await expect(page.getByText('Private messages are off.')).toBeVisible();
     await page.getByRole('button', { name: 'Unlink' }).click();
     await expect(page.getByRole('button', { name: 'Link Discord' })).toBeVisible();
   } finally {

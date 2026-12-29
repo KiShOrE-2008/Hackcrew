@@ -1,6 +1,7 @@
 /*
  * Notifications on people's devices, even when Hackcrew is closed: Web Push for browsers (and the installed web
- * app), Firebase Cloud Messaging for the Android app, which cannot receive Web Push, and a connected Telegram chat.
+ * app), Firebase Cloud Messaging for the Android app, which cannot receive Web Push, a connected Telegram chat, and
+ * private messages from the Discord bot.
  *
  * Each browser, phone or chat that turned notifications on is one device document. notify() sends to all of a
  * person's devices for the topics they have left on, and forgets devices the push service says are gone.
@@ -9,6 +10,7 @@
 import { sendNotification } from 'web-push';
 import { ObjectId } from 'mongodb';
 import { collections } from './db.js';
+import { discordReady, sendPrivately } from './discord.js';
 import { env } from './env.js';
 import { googleAccessToken } from './firebase.js';
 import { sendTelegram } from './telegram.js';
@@ -36,11 +38,13 @@ export interface PushMessage {
 export interface PushDeviceDoc {
   _id: ObjectId;
   userId: ObjectId;
-  kind: 'web' | 'fcm' | 'telegram';
-  // The browser's push endpoint, the app's FCM token, or "telegram:<chat id>"; unique
+  kind: 'web' | 'fcm' | 'telegram' | 'discord';
+  // The browser's push endpoint, the app's FCM token, "telegram:<chat id>" or "discord:<person's id>"; unique
   key: string;
   // Web push only: the browser's encryption keys
   keys?: { p256dh: string; auth: string };
+  // Discord only: the private chat between the bot and the person
+  chatId?: string;
   // "Chrome on Android", for the list of devices in settings
   label: string;
   // Android app only: its version; missing until the app is opened once after versions began to be recorded
@@ -55,6 +59,7 @@ export const pushReady = () => ({
   web: Boolean(env.vapidPublicKey && env.vapidPrivateKey),
   fcm: Boolean(env.firebaseServiceAccount),
   telegram: Boolean(env.telegramBotToken),
+  discord: discordReady(),
 });
 
 const SEND_TIMEOUT_MS = 5000;
@@ -164,7 +169,11 @@ async function sendFcm(device: PushDeviceDoc, message: PushMessage): Promise<'se
 async function deliver(devices: PushDeviceDoc[], message: PushMessage): Promise<ObjectId[]> {
   const { pushDevices } = await collections();
   const results = await Promise.all(
-    devices.map((d) => (d.kind === 'web' ? sendWeb(d, message) : d.kind === 'fcm' ? sendFcm(d, message) : sendTelegram(d.key, message)))
+    devices.map((d) => {
+      if (d.kind === 'web') return sendWeb(d, message);
+      if (d.kind === 'fcm') return sendFcm(d, message);
+      return d.kind === 'telegram' ? sendTelegram(d.key, message) : sendPrivately(d.chatId!, message);
+    })
   );
   const gone = devices.filter((_, i) => results[i] === 'gone').map((d) => d._id);
   const sent = devices.filter((_, i) => results[i] === 'sent').map((d) => d._id);
@@ -181,7 +190,7 @@ async function deliver(devices: PushDeviceDoc[], message: PushMessage): Promise<
  */
 export async function notify(userIds: ObjectId[], message: PushMessage, options: { ignorePrefs?: boolean } = {}): Promise<number> {
   const ready = pushReady();
-  const kinds = (['web', 'fcm', 'telegram'] as const).filter((k) => ready[k]);
+  const kinds = (['web', 'fcm', 'telegram', 'discord'] as const).filter((k) => ready[k]);
   if (userIds.length === 0 || kinds.length === 0) return 0;
   try {
     const { users, pushDevices } = await collections();

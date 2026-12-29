@@ -68,6 +68,14 @@ export interface UserDoc {
 }
 
 // Hackathons are stored as one document each, with tasks and team embedded
+/** A Discord channel connected to a hackathon or project (see discord.ts), and why the last update was refused */
+export interface DiscordChannelLink {
+  channelId: string;
+  channelName: string;
+  connectedAt: Date;
+  problem?: string;
+}
+
 /** An idea on a hackathon's idea board */
 export interface IdeaDoc {
   id: string;
@@ -97,8 +105,8 @@ export type HackathonDoc = Omit<HackathonView, 'id' | 'role' | 'version' | 'idea
   joinLink?: { code: string; expiresAt: Date };
   // Hours each member marked as free, by account id (see routes/availability.ts)
   availability?: Record<string, FreeRange[]>;
-  // The Discord channel that gets this hackathon's updates (see discord.ts), and why the last one was refused
-  discord?: { channelId: string; channelName: string; connectedAt: Date; problem?: string };
+  // The Discord channel that gets this hackathon's updates
+  discord?: DiscordChannelLink;
   // When the status last became submitted or completed; removed if it goes back to in progress
   submittedAt?: Date;
   createdAt: Date;
@@ -171,6 +179,8 @@ export interface ProjectDoc {
   cardCounter?: number;
   // Who picked the repository from their connected GitHub; it is read with their access while they are on the project
   repoLinkedBy?: ObjectId;
+  // The Discord channel that gets this project's updates; never sent to the page
+  discord?: DiscordChannelLink;
   createdAt: Date;
   updatedAt: Date;
   expiresAt?: Date;

@@ -5,8 +5,15 @@ import type { DiscordCode } from '@/lib/types';
 import { DiscordSteps } from './DiscordSteps';
 import { Spinner } from './Loading';
 
-/** Links the person's Discord, so the bot can answer /deadlines and /tasks; nothing where the bot is not set up */
-export const DiscordAccount: React.FC = () => {
+interface Props {
+  // The device private messages go to; null while they are off
+  messagesId: string | null;
+  // Private messages were turned on or off
+  onChange: () => Promise<void>;
+}
+
+/** Links the person's Discord, for the bot's commands and private messages; nothing where the bot is not set up */
+export const DiscordAccount: React.FC<Props> = ({ messagesId, onChange }) => {
   const [state, setState] = useState<{ ready: boolean; name: string | null } | null>(null);
   const [code, setCode] = useState<DiscordCode | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,23 +53,40 @@ export const DiscordAccount: React.FC = () => {
         <p className="flex-1 min-w-[12rem] text-sm text-ink" aria-live="polite">
           <span className="font-medium">Discord. </span>
           {state.name
-            ? `Linked to ${state.name}. Send the bot /deadlines or /tasks; only you see the answers.`
-            : 'Ask the bot what is due and what is assigned to you. Your answers are only shown to you.'}
+            ? `Linked to ${state.name}. ${messagesId ? 'You get your notifications as private messages.' : 'Private messages are off.'} Send the bot /deadlines or /tasks; only you see the answers.`
+            : 'Get the same notifications as private messages, and ask the bot what is due.'}
         </p>
         {state.name ? (
-          <button
-            type="button"
-            disabled={busy}
-            className="btn btn-ghost"
-            onClick={() =>
-              run(async () => {
-                await api.unlinkDiscord();
-                setState({ ...state, name: null });
-              })
-            }
-          >
-            Unlink
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              className="btn btn-secondary"
+              onClick={() =>
+                run(async () => {
+                  if (messagesId) await api.removePushDevice({ id: messagesId });
+                  else await api.startDiscordMessages();
+                  await onChange();
+                })
+              }
+            >
+              {messagesId ? 'Stop private messages' : 'Get private messages'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="btn btn-ghost"
+              onClick={() =>
+                run(async () => {
+                  await api.unlinkDiscord();
+                  setState({ ...state, name: null });
+                  await onChange();
+                })
+              }
+            >
+              Unlink
+            </button>
+          </div>
         ) : (
           !code && (
             <button type="button" disabled={busy} className="btn btn-secondary" onClick={() => run(async () => setCode(await api.linkDiscord()))}>

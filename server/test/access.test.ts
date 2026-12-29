@@ -591,10 +591,13 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
 
   /** A command as Discord sends it */
   function command(name: string, options: Record<string, string> = {}, from = '111', tamper = false) {
+    return interaction(2, { name, options: Object.entries(options).map(([n, value]) => ({ name: n, value })) }, from, tamper);
+  }
+  function interaction(type: number, data: object, from: string, tamper = false, channel: object = { id: '800', name: 'team-chat' }) {
     const body = JSON.stringify({
-      id: '900', application_id: '500', type: 2, token: 'interaction-token', guild_id: '700', channel: { id: '800', name: 'team-chat' },
+      id: '900', application_id: '500', type, token: 'interaction-token', guild_id: '700', channel,
       member: { user: { id: from, username: `user${from}` } },
-      data: { name, options: Object.entries(options).map(([n, value]) => ({ name: n, value })) },
+      data,
     });
     const timestamp = String(Math.floor(Date.now() / 1000));
     const signature = sign(null, Buffer.from(timestamp + body), discordKeys.privateKey).toString('hex');
@@ -609,9 +612,12 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
   test('Discord: only signed commands are answered, and codes connect a channel or an account once', async () => {
     let refuse = 0;
     let wait = 0;
+    let refusePrivate = false;
     const discord = await standIn(DISCORD_PORT, ({ method, path }) => {
       if (method === 'GET' && path === '/applications/@me') return { json: { id: '500', interactions_endpoint_url: null } };
       if (path === '/channels/800/messages' && refuse) return { status: 403, json: { code: refuse, message: 'Refused' } };
+      if (path === '/users/@me/channels') return { json: { id: '850' } };
+      if (path === '/channels/850/messages' && refusePrivate) return { status: 403, json: { code: 50007, message: 'Refused' } };
       return path === '/channels/800/messages' ? { wait } : {};
     });
     try {
@@ -632,7 +638,7 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
       // The first code sets the bot up: its commands, and where Discord sends them
       const first = await (await lead.call(channel, { method: 'POST' })).json();
       assert.match(first.inviteUrl, /client_id=500/);
-      assert.deepEqual(discord.seen.find((r) => r.method === 'PUT')!.body.map((c: { name: string }) => c.name), ['connect', 'link', 'deadlines', 'tasks', 'unlink']);
+      assert.deepEqual(discord.seen.find((r) => r.method === 'PUT')!.body.map((c: { name: string }) => c.name), ['connect', 'link', 'deadlines', 'tasks', 'add', 'status', 'unlink']);
       assert.equal(discord.seen.find((r) => r.method === 'PATCH')!.body.interactions_endpoint_url, 'https://hackcrew.test/api/discord/interactions');
       assert.equal(discord.seen[0].auth, 'Bot test-bot-token');
 
@@ -687,6 +693,48 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
       assert.ok((await said(await command('tasks', {}, '222'))).content);
       assert.match((await said(await command('deadlines', {}, '333'))).content, /not linked/);
 
+      // Private messages: only for a linked account, only once asked for, and only while Discord delivers them
+      const { notifyUser } = await import('../src/push.ts');
+      const start = (who: typeof b) => who.call('/api/discord/messages', { method: 'POST' });
+      const devices = async () => (await (await lead.call('/api/push')).json()).devices.filter((d: { kind: string }) => d.kind === 'discord');
+      const privates = () => discord.seen.filter((r) => r.path === '/channels/850/messages');
+      const note = { topic: 'tasks' as const, title: 'New card', body: '@everyone **now**\nSecond line', url: '/tasks' };
+      assert.equal((await start(b)).status, 409);
+      assert.equal(await notifyUser(lead._id, note), 0);
+      refusePrivate = true;
+      const refused = await start(lead);
+      assert.equal(refused.status, 409);
+      assert.match((await refused.json()).error, /allow direct messages/);
+      assert.equal((await devices()).length, 0);
+      refusePrivate = false;
+      assert.equal((await start(lead)).status, 201);
+      assert.equal((await start(lead)).status, 201);
+      assert.equal((await devices()).length, 1);
+      assert.deepEqual(discord.seen.filter((r) => r.path === '/users/@me/channels').at(-1)!.body, { recipient_id: '222' });
+      assert.equal(await notifyUser(lead._id, note), 1);
+      assert.equal(privates().at(-1)!.body.content, '**New card**\n\\@everyone \\*\\*now\\*\\*\nSecond line');
+      assert.deepEqual(privates().at(-1)!.body.allowed_mentions, { parse: [] });
+      // A topic switched off stays off here too
+      await lead.call('/api/push/prefs', { method: 'PATCH', body: JSON.stringify({ tasks: false }) });
+      assert.equal(await notifyUser(lead._id, note), 0);
+      await lead.call('/api/push/prefs', { method: 'PATCH', body: JSON.stringify({ tasks: true }) });
+      // Blocked bot: forgotten. Unlinked, or the same Discord linked to someone else: stopped
+      refusePrivate = true;
+      assert.equal(await notifyUser(lead._id, note), 0);
+      assert.equal((await devices()).length, 0);
+      refusePrivate = false;
+      await start(lead);
+      await command('unlink', {}, '222');
+      assert.equal((await devices()).length, 0);
+      const relink = async (who: typeof b) => command('link', { code: (await (await who.call('/api/discord/link', { method: 'POST' })).json()).code }, '222');
+      await relink(lead);
+      await start(lead);
+      await relink(await regular());
+      assert.equal((await devices()).length, 0);
+      await relink(lead);
+      await start(lead);
+      assert.equal((await devices()).length, 1);
+
       // A slow answer: Discord is asked for more time, then gets the answer separately
       wait = 1800;
       const slow = await (await lead.call(channel, { method: 'POST' })).json();
@@ -701,6 +749,160 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
       assert.equal((await (await lead.call(channel)).json()).channel, null);
       await lead.call('/api/auth/logout-all', { method: 'POST' });
       assert.match((await said(await command('deadlines', {}, '222'))).content, /not linked/);
+      assert.equal(await lead.db.collection('push_devices').countDocuments({ userId: lead._id }), 0);
+    } finally {
+      await discord.close();
+    }
+  });
+
+  test('Discord: tasks are added, taken and finished from a channel, with the rules of the website', async () => {
+    let wait = 0;
+    const discord = await standIn(DISCORD_PORT, ({ method, path }) =>
+      method === 'GET' && path === '/applications/@me' ? { json: { id: '500', interactions_endpoint_url: null } } : path === '/channels/800/messages' ? { wait } : {}
+    );
+    try {
+      const { ObjectId } = await import('mongodb');
+      const [lead, mate, stranger] = [await regular(), await regular(), await regular()];
+      const db = lead.db;
+      const link = async (who: typeof b, id: string) => command('link', { code: (await (await who.call('/api/discord/link', { method: 'POST' })).json()).code }, id);
+      await link(lead, '411');
+      await link(mate, '422');
+      await link(stranger, '433');
+      const _id = new ObjectId(lead.project.id as string);
+      const path = `/api/projects/${lead.project.id}`;
+      const project = async () => (await (await lead.call(path)).json()).project;
+      const posts = () => discord.seen.filter((r) => r.path === '/channels/800/messages').map((r) => r.body.content as string);
+      type Message = { content: string; flags: number; components?: { components: { label: string; custom_id?: string }[] }[] };
+      const reply = async (res: Response) => (await res.json()) as { type: number; data: Message };
+      const buttons = (m: Message) => (m.components ?? []).flatMap((row) => row.components).filter((x) => x.custom_id);
+      const press = async (custom_id: string, from: string) => reply(await interaction(3, { custom_id, component_type: 2 }, from));
+      const run = async (name: string, options: Record<string, string>, from: string) => (await reply(await command(name, options, from))).data;
+
+      // Demo projects cannot be connected, and only the owner of a regular one can
+      assert.equal((await lead.call(`${path}/discord`, { method: 'POST' })).status, 403);
+      await db.collection('projects').updateOne({ _id }, { $set: { memberIds: [mate._id], title: 'Atlas @here', tasks: [] }, $unset: { expiresAt: '' } });
+      assert.equal((await mate.call(`${path}/discord`, { method: 'POST' })).status, 404);
+      assert.equal((await stranger.call(`${path}/discord`)).status, 404);
+      const { code } = await (await lead.call(`${path}/discord`, { method: 'POST' })).json();
+      assert.match((await run('connect', { code }, '411')).content, /Connected/);
+      assert.deepEqual((await (await mate.call(`${path}/discord`)).json()).channel, { name: 'team-chat', problem: null });
+      assert.equal((await project()).discord, undefined);
+      assert.ok(!JSON.stringify(await (await lead.call('/api/projects')).json()).includes('channelId'));
+
+      // /add goes to this channel's project, for people on it only
+      const outside = await run('add', { title: 'Sneaky' }, '433');
+      assert.match(outside.content, /not on this channel/);
+      assert.ok(!outside.content.includes('Atlas'));
+      const added = await run('add', { title: 'Fix the @everyone login' }, '422');
+      assert.match(added.content, /Added \*\*Fix the \\@everyone login\*\* to Atlas \\@here/);
+      assert.ok(added.flags & 64);
+      const card = (await project()).tasks[0];
+      assert.equal(card.title, 'Fix the @everyone login');
+      assert.equal(card.column, 'todo');
+      assert.ok(card.number);
+      assert.match((await project()).activity[0].text, /added/);
+      assert.match((await run('add', { title: '   ' }, '422')).content, /title/);
+
+      // Two people press at the same moment: one gets it. A stranger with a copied id gets nothing
+      const take = buttons(added)[0].custom_id!;
+      assert.match((await press(take, '433')).data.content, /can no longer open|no longer a collaborator/);
+      const both = await Promise.all([press(take, '411'), press(take, '422')]);
+      assert.equal(both.filter((x) => /is yours now/.test(x.data.content)).length, 1);
+      assert.equal(both[0].type, 7);
+      const taken = (await project()).tasks[0];
+      assert.ok(taken.assignedAt && taken.assigneeId === taken.assignedBy);
+      await db.collection('projects').updateOne({ _id }, { $set: { 'tasks.0.assigneeId': mate._id.toHexString() } });
+
+      // /status names people and free cards; /tasks finishes them
+      await run('add', { title: 'Write the docs' }, '411');
+      const status = await run('status', {}, '411');
+      assert.match(status.content, /0 of 2 cards done/);
+      assert.match(status.content, /Who has what:\n.*\(1\): Fix the/);
+      assert.match(status.content, /Nobody has taken:\n\*\*1\\\. Write the docs/);
+      assert.ok(!status.content.includes('@example') && !status.content.includes('@demo'));
+      const mine = await run('tasks', {}, '422');
+      const done = buttons(mine).find((x) => x.custom_id!.startsWith(`done:tasks:project:${lead.project.id}:${card.id}`))!;
+      assert.match(done.label, /^Done \d$/);
+      const before = posts().length;
+      const after = await press(done.custom_id!, '422');
+      assert.equal(after.type, 7);
+      assert.match(after.data.content, /^✅ Finished/);
+      assert.ok(!buttons(after.data).some((x) => x.custom_id === done.custom_id));
+      assert.equal((await project()).tasks[0].column, 'done');
+      assert.equal(posts().length, before + 1);
+      assert.match(posts().at(-1)!, /finished \*\*Fix the \\@everyone login\*\*\.\nAtlas \\@here: 1 card left/);
+      assert.match((await press(done.custom_id!, '422')).data.content, /already done/);
+      // Finishing on the website posts too
+      const docs = (await project()).tasks[1];
+      await lead.call(`${path}/tasks/${docs.id}`, { method: 'PATCH', body: JSON.stringify({ column: 'done' }) });
+      assert.match(posts().at(-1)!, /every card is done/);
+
+      // Slow: Discord is asked to wait, then the message with the button is changed
+      const late = await run('add', { title: 'Slow one' }, '422');
+      wait = 1800;
+      const slowId = buttons(late)[0].custom_id!.replace('take:', 'done:');
+      assert.equal((await interaction(3, { custom_id: slowId }, '422')).status, 202);
+      wait = 0;
+      assert.deepEqual(discord.seen.at(-2)!.body, { type: 6 });
+      assert.match(discord.seen.at(-1)!.path, /@original$/);
+      assert.match(discord.seen.at(-1)!.body.content, /Finished/);
+      assert.ok(Array.isArray(discord.seen.at(-1)!.body.components));
+
+      // Cards finished by GitHub are posted in its name
+      const { postFinishedCards } = await import('../src/discord.ts');
+      const byGitHub = (await db.collection('projects').findOne({ _id }))! as any;
+      byGitHub.tasks.push({ ...byGitHub.tasks[0], id: 'pt-merged', title: 'Merged work' });
+      await postFinishedCards(byGitHub, ['pt-merged'], 'GitHub');
+      assert.match(posts().at(-1)!, /GitHub finished \*\*Merged work\*\*/);
+
+      // Suggestions while typing, only the person's own
+      const suggest = async (value: string, from: string) =>
+        ((await (await interaction(4, { name: 'add', options: [{ name: 'in', value, focused: true }] }, from)).json()) as { type: number; data: { choices: { value: string }[] } });
+      assert.equal((await suggest('atlas', '422')).type, 8);
+      assert.equal((await suggest('atlas', '422')).data.choices[0].value, `project:${lead.project.id}`);
+      assert.equal((await suggest('atlas', '433')).data.choices.length, 0);
+      assert.equal((await suggest('', '999')).data.choices.length, 0);
+      assert.match((await run('add', { title: 'x', in: `project:${lead.project.id}` }, '433')).content, /no hackathon or project called/);
+
+      // The same for a hackathon: the task goes to the person's place on the team
+      const h = { _id: new ObjectId(lead.hackathon.id as string) };
+      const saved = async () => (await db.collection('hackathons').findOne(h))!;
+      const version = (await saved()).version;
+      const task = await run('add', { title: 'Record the demo', in: `hackathon:${lead.hackathon.id}` }, '411');
+      const first = await press(buttons(task)[0].custom_id!, '411');
+      assert.match(first.data.content, /is yours now/);
+      let last = (await saved()).tasks.at(-1);
+      const place = (await saved()).operatives.find((o: { userId: string }) => o.userId === lead._id.toHexString());
+      assert.equal(last.assigneeId, place.id);
+      assert.equal((await saved()).version, version + 2);
+      assert.match((await press(buttons(first.data)[0].custom_id!, '411')).data.content, /Finished/);
+      last = (await saved()).tasks.at(-1);
+      assert.equal(last.completedBy, lead._id.toHexString());
+      assert.match((await run('status', { in: `hackathon:${lead.hackathon.id}` }, '411')).content, /tasks done/);
+
+      // A full answer still fits in one message
+      const long = Array.from({ length: 40 }, (_, i) => ({ ...docs, id: `pt-${i}`, title: `${'_-*'.repeat(60)}${i}`, column: 'todo', assigneeId: i % 2 ? mate._id.toHexString() : null }));
+      await db.collection('projects').updateOne({ _id }, { $set: { tasks: long } });
+      for (const name of ['tasks', 'status']) assert.ok((await run(name, {}, '422')).content.length < 2000, name);
+
+      // One channel for two boards: say which. In a thread of the channel, it is still this channel
+      await db.collection('hackathons').updateOne(h, { $set: { discord: { channelId: '800', channelName: 'team-chat', connectedAt: new Date() } } });
+      assert.match((await run('status', {}, '411')).content, /more than one/);
+      const inThread = await reply(await interaction(2, { name: 'status' }, '422', false, { id: '801', name: 'thread', parent_id: '800' }));
+      assert.match(inThread.data.content, /Atlas/);
+      assert.match((await press('done:tasks:project:nonsense:1', '411')).data.content, /no longer works/);
+
+      // Off the project: buttons stop working at once
+      await db.collection('projects').updateOne({ _id }, { $set: { memberIds: [] } });
+      assert.match((await press(`done:status:project:${lead.project.id}:pt-1`, '422')).data.content, /can no longer open|no longer a collaborator/);
+      assert.equal((await db.collection('projects').findOne({ _id }))!.tasks[1].column, 'todo');
+
+      // Joining is announced; disconnecting ends it
+      await db.collection('projects').updateOne({ _id }, { $set: { pendingInvites: [{ userId: mate._id, invitedBy: lead._id, invitedAt: new Date(), waitingForFriendship: false }] } });
+      assert.equal((await mate.call(`${path}/invite/accept`, { method: 'POST' })).status, 200);
+      assert.match(posts().at(-1)!, /joined Atlas/);
+      assert.equal((await lead.call(`${path}/discord`, { method: 'DELETE' })).status, 200);
+      assert.equal((await db.collection('projects').findOne({ _id }))!.discord, undefined);
     } finally {
       await discord.close();
     }

@@ -1,5 +1,5 @@
 import { Router, type Response } from 'express';
-import { ObjectId, type Filter } from 'mongodb';
+import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
@@ -20,6 +20,7 @@ import { hashToken, newRawToken } from '../tokens.js';
 import { areFriends, sendFriendRequest } from './friends.js';
 import { notifyUser } from '../push.js';
 import { postFinishedTasks } from '../discord.js';
+import { atVersion, changeTasks, stampTasks } from '../hackathon-tasks.js';
 import type { MyTask, TaskView } from '../../../client/src/lib/types.js';
 import { teamActivityOf } from '../activity.js';
 import { syncListing } from './events.js';
@@ -67,11 +68,6 @@ function accessibleById(id: string, res: Response) {
   return { _id: new ObjectId(id), ...accessFilter(currentUserId(res)) };
 }
 
-/** Matches the stored edit version; documents saved before versions existed count as version 0 */
-function atVersion(version: number | undefined): Filter<HackathonDoc> {
-  return !version ? { $or: [{ version: 0 }, { version: { $exists: false } }] } : { version };
-}
-
 function notFound(res: Response) {
   res.status(404).json({ error: NOT_FOUND });
 }
@@ -109,21 +105,6 @@ function cleanTasks(tasks: TaskView[], operatives: HackathonDoc['operatives']) {
 }
 
 const isSubmitted = (status: HackathonDoc['status']) => status === 'submitted' || status === 'completed';
-
-/**
- * Records when each task was ticked off and by whom, for the activity heatmap. Clients never send these: a task
- * that was already done keeps its stamp, one that has just been ticked gets now and the person saving, and one
- * that is not done has none
- */
-function stampTasks(next: TaskView[], previous: TaskView[], userId: ObjectId): TaskView[] {
-  const now = new Date().toISOString();
-  return next.map((t) => {
-    const before = previous.find((p) => p.id === t.id);
-    if (!t.completed) return { ...t, completedAt: null, completedBy: null };
-    if (before?.completed) return { ...t, completedAt: before.completedAt ?? null, completedBy: before.completedBy ?? null };
-    return { ...t, completedAt: now, completedBy: userId.toHexString() };
-  });
-}
 
 // List every hackathon the user owns or was invited to
 hackathonsRouter.get('/', async (_req, res) => {
@@ -418,31 +399,21 @@ hackathonsRouter.patch('/:id/tasks/:taskId', async (req, res) => {
     return;
   }
 
-  const { hackathons } = await collections();
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const current = await hackathons.findOne(filter);
-    if (!current) return notFound(res);
-    if (!current.tasks.some((t) => t.id === req.params.taskId)) {
-      res.status(404).json({ error: 'That task no longer exists.' });
-      return;
-    }
-    const tasks = stampTasks(
-      current.tasks.map((t) => (t.id === req.params.taskId ? { ...t, completed: parsed.data.completed } : t)),
-      current.tasks,
-      currentUserId(res)
-    );
-    const doc = await hackathons.findOneAndUpdate(
-      { $and: [filter, atVersion(current.version)] },
-      { $set: { tasks, completion: computeCompletion(tasks), updatedAt: new Date() }, $inc: { version: 1 } },
-      { returnDocument: 'after' }
-    );
-    if (doc) {
-      await postFinishedTasks(doc, current.tasks, currentUserId(res));
-      res.json({ hackathon: await fullView(doc, currentUserId(res)) });
-      return;
-    }
+  const result = await changeTasks(filter, currentUserId(res), (h) =>
+    h.tasks.some((t) => t.id === req.params.taskId)
+      ? h.tasks.map((t) => (t.id === req.params.taskId ? { ...t, completed: parsed.data.completed } : t))
+      : 'That task no longer exists.'
+  );
+  if (result === 'missing') return notFound(res);
+  if (result === 'busy') {
+    res.status(409).json({ error: 'Too many teammates are editing right now. Try again.' });
+    return;
   }
-  res.status(409).json({ error: 'Too many teammates are editing right now. Try again.' });
+  if ('stopped' in result) {
+    res.status(404).json({ error: result.stopped });
+    return;
+  }
+  res.json({ hackathon: await fullView(result.doc, currentUserId(res)) });
 });
 
 hackathonsRouter.delete('/:id', async (req, res) => {

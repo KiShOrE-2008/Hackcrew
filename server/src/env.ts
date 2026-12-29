@@ -125,6 +125,8 @@ export const env = {
     .map((m) => m.trim())
     .filter(Boolean),
   groqApiUrl: (process.env.GROQ_API_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
+  // Where Unstop events are read from; only changed for tests
+  unstopUrl: (process.env.UNSTOP_URL || 'https://unstop.com').replace(/\/$/, ''),
   // For tests only: a stand-in for Google's token and FCM endpoints, and push endpoints on any host
   fcmApiUrl: (process.env.FCM_API_URL || 'https://fcm.googleapis.com').replace(/\/$/, ''),
   googleTokenUrl: process.env.GOOGLE_TOKEN_URL,

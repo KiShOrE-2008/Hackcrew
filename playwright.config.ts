@@ -60,6 +60,8 @@ export default defineConfig({
       DISCORD_API_URL: `http://127.0.0.1:${API_PORT - 2}`,
       GROQ_API_KEY: 'e2e-groq-key',
       GROQ_API_URL: `http://127.0.0.1:${API_PORT - 3}`,
+      // A stand-in Unstop, started in e2e/import.spec.ts
+      UNSTOP_URL: `http://127.0.0.1:${API_PORT - 4}`,
       // The submission check opens links on a stand-in site that e2e/features.spec.ts starts
       LINK_CHECK_ALLOW_LOCAL: 'true',
     },

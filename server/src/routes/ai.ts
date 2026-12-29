@@ -1,5 +1,6 @@
 /*
- * The AI helpers: tasks from a problem statement, a project write-up draft and practice questions for the pitch.
+ * The AI helpers: tasks from a problem statement, a project write-up draft, practice questions for the pitch, and
+ * the details of an event from its page's text.
  * Nothing is sent to Groq until someone presses the button, and then only what that helper needs: never names of
  * people, email addresses, chat, commits or links. Answers are suggestions the person edits; none is saved here.
  */
@@ -12,7 +13,7 @@ import { env } from '../env.js';
 import { AiBusy, askGroq } from '../groq.js';
 import { accessFilter, type ProjectDoc } from '../models.js';
 import { giveBack, hit, tooMany, type Limit } from '../rate-limit.js';
-import type { AiQuestion, AiStatus, AiTask, AiWriteUp } from '../../../client/src/lib/types.js';
+import type { AiEvent, AiQuestion, AiStatus, AiTask, AiWriteUp } from '../../../client/src/lib/types.js';
 
 const DAILY: Limit = { name: 'ai', max: 10, windowMs: 24 * 60 * 60 * 1000 };
 
@@ -203,4 +204,41 @@ aiRouter.post('/questions/:id', async (req, res) => {
   if (!answer) return;
   const questions: AiQuestion[] = answer.questions.slice(0, 8).map((q) => ({ question: cut(q.question, 300), why: cut(q.why, 300), tip: cut(q.tip, 500) }));
   res.json({ questions });
+});
+
+// --- A new hackathon from the text of its event page -----------------------------------------------------------
+
+const eventShape = z.object({ title: z.string(), mode: z.enum(['online', 'offline', 'hybrid', 'unknown']), deadline: z.string() });
+const eventBody = z.object({ text: z.string().max(200_000) });
+const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** The model's quote, only if the page really says it */
+export const quoted = (quote: string, text: string) => (squash(text).toLowerCase().includes(squash(quote).toLowerCase()) ? squash(quote) : '');
+
+aiRouter.post('/event', async (req, res) => {
+  const parsed = eventBody.safeParse(req.body);
+  // Links are never sent to the model
+  const text = parsed.success ? parsed.data.text.replace(/\b(?:https?:\/\/|www\.)\S+/gi, '').trim() : '';
+  if (text.length < 40) {
+    res.status(400).json({ error: parsed.success ? "Paste the text of the event's page first." : 'That is too much text. Paste only the event page.' });
+    return;
+  }
+  const answer = await ask(
+    res,
+    'event',
+    eventShape,
+    `The material is the text of a hackathon's web page. Find three things in it.
+"title": the name of the hackathon, copied exactly, or an empty string.
+"mode": how people take part: online, offline (in person), hybrid, or unknown when the page does not say.
+"deadline": when project submissions close. Copy the date, time and time zone exactly as the page writes them, without changing or adding anything. Use an empty string when the page does not say. Never use the date registration closes or judging ends.`,
+    material({ Page: text })
+  );
+  if (!answer) return;
+  const title = quoted(answer.title, text);
+  const event: AiEvent = {
+    title: cut(title, 200),
+    mode: answer.mode === 'unknown' ? null : answer.mode,
+    deadline: cut(quoted(answer.deadline, text), 200),
+  };
+  res.json({ event });
 });

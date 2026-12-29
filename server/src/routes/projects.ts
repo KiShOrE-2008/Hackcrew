@@ -8,6 +8,7 @@ import { collections } from '../db.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { accessFilter, type ProjectDoc } from '../models.js';
 import { deleteDataOf } from '../cleanup.js';
+import { plain, postUpdate } from '../discord.js';
 import { notify } from '../push.js';
 import type {
   MyProjectTask,
@@ -150,6 +151,7 @@ projectsRouter.post('/:id/invite/accept', async (req, res) => {
     body: 'They can see the board and pick up cards now.',
     url: `/projects/${doc._id.toHexString()}`,
   });
+  await postUpdate(doc, `👋 **${plain(actor.name)}** joined ${plain(doc.title)}.`, 'project');
   res.json({ project: await fullView(doc, actor._id) });
 });
 

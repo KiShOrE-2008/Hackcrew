@@ -1,15 +1,19 @@
 /** The project board: adding, moving, editing and deleting cards (mounted on projectsRouter, see projects.ts) */
 import { Router } from 'express';
-import { ObjectId } from 'mongodb';
+import { ObjectId, type Filter } from 'mongodb';
+import type { z } from 'zod';
 import { collections } from '../db.js';
 import { deleteItemData } from '../cleanup.js';
 import { type ProjectDoc } from '../models.js';
+import { postFinishedCards } from '../discord.js';
 import { notifyUser } from '../push.js';
 import type {
   ProjectActivity,
   ProjectTask,
 } from '../../../client/src/lib/types.js';
 import {
+  type Actor,
+  NOT_FOUND,
   TASK_GONE,
   MILESTONE_GONE,
   MAX_TASKS,
@@ -42,31 +46,26 @@ function checkTaskRefs(doc: ProjectDoc, fields: { assigneeId?: string | null; mi
   return null;
 }
 
-boardRouter.post('/:id/tasks', async (req, res) => {
-  const filter = accessibleById(req.params.id, res);
-  if (!filter) return notFound(res);
-  const parsed = taskCreateSchema.safeParse(req.body);
-  if (!parsed.success) return badRequest(res, parsed.error);
+type CardResult = { doc: ProjectDoc; task: ProjectTask } | { status: 400 | 404 | 409; error: string };
+const MISSING = { status: 404 as const, error: NOT_FOUND };
 
-  const actor = await currentActor(res);
+/** Adds a card for someone the filter gives access to; the website and Discord both use it */
+export async function addCard(filter: Filter<ProjectDoc>, actor: Actor, fields: z.infer<typeof taskCreateSchema>): Promise<CardResult> {
   const { projects } = await collections();
   const current = await projects.findOne(filter);
-  if (!current) return notFound(res);
-  const refError = checkTaskRefs(current, parsed.data);
-  if (refError) {
-    res.status(400).json({ error: refError });
-    return;
-  }
+  if (!current) return MISSING;
+  const refError = checkTaskRefs(current, fields);
+  if (refError) return { status: 400, error: refError };
 
   const now = new Date().toISOString();
-  const assignee = parsed.data.assigneeId;
+  const assignee = fields.assigneeId;
   // Added for a pull request that is already merged: nothing left to do on it
-  const merged = githubOf(current)?.pulls.some((p) => p.number === parsed.data.pullRequest && p.state === 'merged');
-  const column = merged ? 'done' : parsed.data.column;
+  const merged = githubOf(current)?.pulls.some((p) => p.number === fields.pullRequest && p.state === 'merged');
+  const column = merged ? 'done' : fields.column;
   const task: ProjectTask = {
     id: `pt-${new ObjectId().toHexString()}`,
     number: await nextCardNumber(current),
-    ...parsed.data,
+    ...fields,
     createdAt: now,
     column,
     completedAt: column === 'done' ? now : null,
@@ -84,38 +83,32 @@ boardRouter.post('/:id/tasks', async (req, res) => {
     { $push: { tasks: task, ...logged(entry(actor, text)) }, $set: { updatedAt: new Date() } },
     { returnDocument: 'after' }
   );
-  if (!doc) {
-    res.status(400).json({ error: `A project can have up to ${MAX_TASKS} cards. Delete finished ones to add more.` });
-    return;
-  }
+  if (!doc) return { status: 400, error: `A project can have up to ${MAX_TASKS} cards. Delete finished ones to add more.` };
   if (assignee && assignee !== actor._id.toHexString()) await notifyAssigned(assignee, actor, doc, task.title);
-  res.status(201).json({ project: await fullView(doc, actor._id), task });
-});
+  if (column === 'done') await postFinishedCards(doc, [task.id], actor.name);
+  return { doc, task };
+}
 
-// Move, assign, rename or edit one card
-boardRouter.patch('/:id/tasks/:taskId', async (req, res) => {
-  const filter = accessibleById(req.params.id, res);
-  if (!filter) return notFound(res);
-  const parsed = taskUpdateSchema.safeParse(req.body);
-  if (!parsed.success) return badRequest(res, parsed.error);
-
-  const actor = await currentActor(res);
+/**
+ * Moves, assigns, renames or edits one card, with its history. With `onlyIfFree` nothing changes when someone else
+ * already has the card or it is done, even if that happened a moment ago
+ */
+export async function changeCard(
+  filter: Filter<ProjectDoc>,
+  actor: Actor,
+  taskId: string,
+  changes: z.infer<typeof taskUpdateSchema>,
+  onlyIfFree = false
+): Promise<CardResult> {
   const me = actor._id.toHexString();
   const { projects } = await collections();
   const current = await projects.findOne(filter);
-  if (!current) return notFound(res);
-  const task = current.tasks.find((t) => t.id === req.params.taskId);
-  if (!task) {
-    res.status(404).json({ error: TASK_GONE });
-    return;
-  }
-  const refError = checkTaskRefs(current, parsed.data);
-  if (refError) {
-    res.status(400).json({ error: refError });
-    return;
-  }
+  if (!current) return MISSING;
+  const task = current.tasks.find((t) => t.id === taskId);
+  if (!task) return { status: 404, error: TASK_GONE };
+  const refError = checkTaskRefs(current, changes);
+  if (refError) return { status: 400, error: refError };
 
-  const changes = parsed.data;
   const now = new Date().toISOString();
   const set: Record<string, unknown> = { updatedAt: new Date() };
   for (const [key, value] of Object.entries(changes)) set[`tasks.$[t].${key}`] = value;
@@ -154,19 +147,50 @@ boardRouter.patch('/:id/tasks/:taskId', async (req, res) => {
   );
   if (otherChanged && history.length === 0) history.push(entry(actor, `updated ${quote(title)}`));
 
+  const card: Filter<ProjectDoc> = onlyIfFree
+    ? { tasks: { $elemMatch: { id: task.id, assigneeId: null, column: { $ne: 'done' as const } } } }
+    : { 'tasks.id': task.id };
   const doc = await projects.findOneAndUpdate(
-    { $and: [filter, { 'tasks.id': task.id }] },
+    { $and: [filter, card] },
     { $set: set, ...(history.length ? { $push: logged(...history) } : {}) },
     { arrayFilters: [{ 't.id': task.id }], returnDocument: 'after' }
   );
-  if (!doc) {
-    res.status(404).json({ error: TASK_GONE });
-    return;
-  }
+  const saved = doc?.tasks.find((t) => t.id === task.id);
+  if (!doc || !saved) return onlyIfFree ? { status: 409, error: 'Someone else already took that card, or it is done.' } : { status: 404, error: TASK_GONE };
   if (changes.assigneeId && changes.assigneeId !== task.assigneeId && changes.assigneeId !== me) {
     await notifyAssigned(changes.assigneeId, actor, doc, title);
   }
-  res.json({ project: await fullView(doc, actor._id) });
+  if (saved.column === 'done' && task.column !== 'done') await postFinishedCards(doc, [task.id], actor.name);
+  return { doc, task: saved };
+}
+
+boardRouter.post('/:id/tasks', async (req, res) => {
+  const filter = accessibleById(req.params.id, res);
+  if (!filter) return notFound(res);
+  const parsed = taskCreateSchema.safeParse(req.body);
+  if (!parsed.success) return badRequest(res, parsed.error);
+  const actor = await currentActor(res);
+  const result = await addCard(filter, actor, parsed.data);
+  if ('error' in result) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.status(201).json({ project: await fullView(result.doc, actor._id), task: result.task });
+});
+
+// Move, assign, rename or edit one card
+boardRouter.patch('/:id/tasks/:taskId', async (req, res) => {
+  const filter = accessibleById(req.params.id, res);
+  if (!filter) return notFound(res);
+  const parsed = taskUpdateSchema.safeParse(req.body);
+  if (!parsed.success) return badRequest(res, parsed.error);
+  const actor = await currentActor(res);
+  const result = await changeCard(filter, actor, req.params.taskId, parsed.data);
+  if ('error' in result) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.json({ project: await fullView(result.doc, actor._id) });
 });
 
 /** Tells someone a teammate gave them a card */

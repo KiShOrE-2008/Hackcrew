@@ -4,6 +4,7 @@ import { type Filter } from 'mongodb';
 import { collections } from '../db.js';
 import { env } from '../env.js';
 import { currentUserId } from '../auth-middleware.js';
+import { postFinishedCards } from '../discord.js';
 import { type ProjectDoc } from '../models.js';
 import {
   BACKFILL_PAGES,
@@ -155,6 +156,7 @@ export async function syncRepository(current: ProjectDoc, news?: GitHubPull): Pr
     },
     { ...(finished.length ? { arrayFilters: finished.map((t, i) => ({ [`c${i}.id`]: t.id })) } : {}), returnDocument: 'after' }
   );
+  if (doc && finished.length) await postFinishedCards(doc, finished.map((t) => t.id), 'GitHub');
   return doc ? { doc, finished: finished.length } : { doc: await latest(), finished: 0 };
 }
 

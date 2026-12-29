@@ -6,13 +6,21 @@ import { api } from '@/lib/api';
 import type { DiscordChannel, DiscordCode } from '@/lib/types';
 
 interface Props {
-  hackathonId: string;
-  // Only the team lead with a regular account can connect a channel
+  kind: 'hackathon' | 'project';
+  id: string;
+  // Only the team lead or project owner, with a regular account, can connect a channel
   canConnect: boolean;
 }
 
-/** The Discord channel that gets this hackathon's updates; nothing where the bot is not set up */
-export const DiscordPanel: React.FC<Props> = ({ hackathonId, canConnect }) => {
+// Projects have no deadline reminders
+const UPDATES = {
+  hackathon: 'deadline reminders, finished tasks and new teammates',
+  project: 'finished cards and new teammates',
+};
+const capitalized = (text: string) => text[0].toUpperCase() + text.slice(1);
+
+/** The Discord channel that gets the updates of a hackathon or project; nothing where the bot is not set up */
+export const DiscordPanel: React.FC<Props> = ({ kind, id, canConnect }) => {
   const [state, setState] = useState<{ ready: boolean; channel: DiscordChannel | null } | null>(null);
   const [code, setCode] = useState<DiscordCode | null>(null);
   const [busy, setBusy] = useState(false);
@@ -20,13 +28,13 @@ export const DiscordPanel: React.FC<Props> = ({ hackathonId, canConnect }) => {
 
   const load = useCallback(() => {
     api
-      .hackathonDiscord(hackathonId)
+      .discordChannel(kind, id)
       .then((s) => {
         setState(s);
         if (s.channel) setCode(null);
       })
       .catch(() => {});
-  }, [hackathonId]);
+  }, [kind, id]);
   useEffect(load, [load]);
   const expire = useCallback(() => setCode(null), []);
 
@@ -52,10 +60,12 @@ export const DiscordPanel: React.FC<Props> = ({ hackathonId, canConnect }) => {
       <p className="mt-2 text-sm text-ink-2 wrap-anywhere" aria-live="polite">
         {channel ? (
           <>
-            Deadline reminders, finished tasks and new teammates are posted in <span className="font-medium text-ink">#{channel.name}</span>.
+            {capitalized(UPDATES[kind])} are posted in <span className="font-medium text-ink">#{channel.name}</span>. Teammates who link their
+            Discord under Profile → Notifications can use <code className="font-mono text-ink">/add</code>,{' '}
+            <code className="font-mono text-ink">/tasks</code> and <code className="font-mono text-ink">/status</code> there.
           </>
         ) : (
-          "Post deadline reminders, finished tasks and new teammates in your team's channel. Everyone in the channel sees them."
+          `Post ${UPDATES[kind]} in your team's channel, and add or finish ${kind === 'project' ? 'cards' : 'tasks'} from there. Everyone in the channel sees the updates.`
         )}
       </p>
       {channel?.problem && (
@@ -72,7 +82,7 @@ export const DiscordPanel: React.FC<Props> = ({ hackathonId, canConnect }) => {
             className="btn btn-ghost text-sm mt-2 -ml-2"
             onClick={() =>
               run(async () => {
-                await api.disconnectHackathonDiscord(hackathonId);
+                await api.disconnectDiscordChannel(kind, id);
                 setState({ ...state, channel: null });
               })
             }
@@ -85,7 +95,7 @@ export const DiscordPanel: React.FC<Props> = ({ hackathonId, canConnect }) => {
               type="button"
               disabled={busy}
               className="btn btn-secondary text-sm py-1.5 mt-3"
-              onClick={() => run(async () => setCode(await api.connectHackathonDiscord(hackathonId)))}
+              onClick={() => run(async () => setCode(await api.connectDiscordChannel(kind, id)))}
             >
               {busy ? <Spinner className="w-4 h-4" /> : <MessageSquare className="w-4 h-4" />}
               Connect a channel

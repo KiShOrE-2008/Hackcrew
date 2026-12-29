@@ -685,6 +685,23 @@ export interface DiscordCode {
   minutes: number;
 }
 
+/** An event read from its Unstop link, for the person to check before adding it */
+export interface EventImport {
+  title: string;
+  url: string;
+  mode: HackathonMode | null;
+  registrationDeadline: string | null;
+  teamSize: { min: number; max: number } | null;
+  rounds: { title: string; ends: string }[];
+}
+
+/** What AI found in an event page's pasted text. The deadline is the page's own words, never worked out by the AI */
+export interface AiEvent {
+  title: string;
+  mode: HackathonMode | null;
+  deadline: string;
+}
+
 /** What the AI helpers can do for this person today */
 export interface AiStatus {
   enabled: boolean;

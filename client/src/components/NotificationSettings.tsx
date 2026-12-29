@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BellOff, BellRing, ExternalLink, Laptop, Send, Smartphone, Trash2 } from 'lucide-react';
+import { Bell, BellOff, BellRing, ExternalLink, Laptop, MessageSquare, Send, Smartphone, Trash2 } from 'lucide-react';
 import { api, type PushSettings, type PushTopic } from '@/lib/api';
 import { disablePush, enablePush, pushState, type PushState } from '@/lib/push';
 import { isNativeApp, isIos } from '@/lib/pwa';
@@ -272,7 +272,12 @@ export const NotificationSettings: React.FC<Props> = ({ userId, onToast }) => {
         </div>
       )}
 
-      <DiscordAccount />
+      {settings && (
+        <DiscordAccount
+          messagesId={settings.devices.find((d) => d.kind === 'discord')?.id ?? null}
+          onChange={async () => setSettings(await api.pushSettings())}
+        />
+      )}
 
       <h3 className="mt-6 text-sm font-semibold">Tell me about</h3>
       {!settings ? (
@@ -301,6 +306,8 @@ export const NotificationSettings: React.FC<Props> = ({ userId, onToast }) => {
               <li key={d.id} className="flex items-center gap-3 py-3">
                 {d.kind === 'telegram' ? (
                   <Send className="w-4 h-4 text-ink-3 shrink-0" />
+                ) : d.kind === 'discord' ? (
+                  <MessageSquare className="w-4 h-4 text-ink-3 shrink-0" />
                 ) : d.kind === 'fcm' || /Android|iPhone/.test(d.label) ? (
                   <Smartphone className="w-4 h-4 text-ink-3 shrink-0" />
                 ) : (
