@@ -78,7 +78,7 @@ test('an Unstop link fills in the form, and the person picks the deadline', asyn
     await round.click();
     await expect(round).toHaveAttribute('aria-pressed', 'true');
     await expect(form.getByLabel('Submission deadline', { exact: true })).toHaveValue('2027-02-07T18:00');
-    for (const width of [320, 1280]) {
+    for (const width of [320, 700, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       await noSideways(page);
       expect(await form.evaluate((el) => [...el.querySelectorAll('*')].filter((c) => c.getBoundingClientRect().right > innerWidth + 1).length)).toBe(0);

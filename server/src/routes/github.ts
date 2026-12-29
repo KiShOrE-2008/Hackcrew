@@ -77,7 +77,7 @@ const COOKIE = { name: 'github_repos_state', path: '/api/github' };
 /** Back to the profile page by way of /login, which the Android app leaves to the browser (see routes/auth.ts) */
 function finish(res: Response, result: string) {
   res.clearCookie(COOKIE.name, { path: COOKIE.path });
-  res.redirect(`/login?next=${encodeURIComponent(`/profile?section=account&repos=${result}`)}`);
+  res.redirect(`/login?next=${encodeURIComponent(`/profile?section=security&repos=${result}`)}`);
 }
 
 const installUrl = (state: string) =>

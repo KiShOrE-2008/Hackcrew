@@ -190,7 +190,7 @@ How access works:
 - No GitHub token is stored. Someone's own token is used once when they connect, to learn which repositories are theirs. After that the app makes one-hour tokens limited to the repository being read.
 - A private repository is read only when someone on the project picked it from their own GitHub. A link alone is never enough, so nobody can use a teammate's access. Everyone on the project then sees its description, commit messages and pull request titles. Its link is left off public profiles.
 - In an organisation, only repositories the person can open are listed, and their access is checked again at each read.
-- Disconnecting (Profile → Account and sign-in), leaving the project, or removing the app on GitHub ends the access. What was read from private repositories is cleared.
+- Disconnecting (Profile → Security), leaving the project, or removing the app on GitHub ends the access. What was read from private repositories is cleared.
 
 ## Demo login
 

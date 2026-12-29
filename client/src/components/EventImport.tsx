@@ -176,7 +176,7 @@ export const EventImport: React.FC<Props> = ({ onFill, isDeadline }) => {
       {rounds.length > 0 && (
         <div role="group" aria-labelledby="hf-rounds-label" className="mt-3">
           <p id="hf-rounds-label" className="text-sm font-medium">Which round's end is your submission deadline?</p>
-          <div className="mt-2 space-y-2">
+          <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
             {rounds.map((r, i) => (
               <button
                 key={i}

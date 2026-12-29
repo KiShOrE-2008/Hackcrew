@@ -55,7 +55,7 @@ export const GettingStarted: React.FC<Props> = ({ hackathons, onAddHackathon }) 
       done: hackathons.some((h) => h.operatives.some((o) => (o.userId && o.userId !== me.id) || o.invitePending)),
       to: first ? `/dashboard/hackathons/${first.id}` : undefined,
     },
-    { label: 'Connect GitHub', hint: 'Commits count on your heatmap and can finish cards.', done: github, to: '/profile?section=account' },
+    { label: 'Connect GitHub', hint: 'Commits count on your heatmap and can finish cards.', done: github, to: '/profile?section=security' },
     { label: 'Turn on notifications', hint: 'Get reminded before deadlines.', done: notified, to: '/profile?section=notifications' },
   ];
   if (steps.every((s) => s.done)) return null;

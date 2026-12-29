@@ -1,0 +1,47 @@
+/*
+ * The Security section of the profile: sign-in methods, the password (changing it, or setting a first one by email),
+ * signing out, and that links to the old "account" section still land here.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { MongoClient, ObjectId } from 'mongodb';
+
+const noSideways = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+test('security holds sign-in and password, and a Google account can ask for a password link', async ({ page }) => {
+  expect((await page.request.post('/api/auth/demo')).status()).toBe(201);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  await page.goto('/profile?section=security');
+  await expect(page.getByText('Demo accounts have no password')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Password' })).toHaveCount(0);
+
+  // Turned into an account that only signs in with Google
+  const client = await MongoClient.connect(process.env.E2E_MONGODB_URI || 'mongodb://127.0.0.1:27017');
+  const users = client.db(process.env.E2E_MONGODB_DB).collection('users');
+  const _id = new ObjectId(user.id as string);
+  try {
+    await users.updateOne(
+      { _id },
+      { $set: { isDemo: false, emailVerified: true, googleId: `e2e-${user.id}`, email: `e2e-${user.id}@example.com` }, $unset: { expiresAt: '', passwordHash: '' } }
+    );
+
+    await page.goto('/profile?section=account');
+    for (const name of ['Sign-in methods', 'Password', 'Devices']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Security' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByLabel('Current password')).toHaveCount(0);
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await noSideways(page);
+      await page.screenshot({ path: `test-results/screens/security-${width}.png`, fullPage: true });
+    }
+    await page.getByRole('button', { name: 'Email me a link to set a password' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Check your inbox' })).toBeVisible();
+    expect(await client.db(process.env.E2E_MONGODB_DB).collection('tokens').countDocuments({ userId: _id, purpose: 'reset_password' })).toBe(1);
+
+    await page.getByRole('button', { name: 'App and data' }).click();
+    await expect(page.getByRole('heading', { name: 'Your data' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Password', exact: true })).toHaveCount(0);
+  } finally {
+    await users.deleteOne({ _id });
+    await client.close();
+  }
+});

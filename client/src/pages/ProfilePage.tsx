@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { ArrowLeft, Bell, Check, Copy, Download, ExternalLink, Globe, KeyRound, Link2, LogOut, Trash2, UserRound, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Copy, Download, ExternalLink, Globe, KeyRound, Link2, LogOut, ShieldCheck, Smartphone, Trash2, UserRound, type LucideIcon } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { ErrorScreen } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
@@ -38,24 +38,26 @@ const LINK_ERRORS: Record<string, string> = {
   github_failed: 'Connecting GitHub did not complete. Try again.',
 };
 
-type Section = 'overview' | 'links' | 'public' | 'notifications' | 'account' | 'danger';
+type Section = 'overview' | 'links' | 'public' | 'notifications' | 'security' | 'data' | 'danger';
 
 const SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: 'overview', label: 'Overview', icon: UserRound },
   { id: 'links', label: 'Links', icon: Link2 },
   { id: 'public', label: 'Public profile', icon: Globe },
   { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'account', label: 'Account and sign-in', icon: KeyRound },
+  { id: 'security', label: 'Security', icon: ShieldCheck },
+  { id: 'data', label: 'App and data', icon: Smartphone },
   { id: 'danger', label: 'Delete account', icon: Trash2 },
 ];
 
-// The parts of the profile showcase each section shows (none for the account sections)
+// The parts of the profile showcase each section shows (none for the rest)
 const SHOWCASE_PART: Record<Section, ShowcaseSection | null> = {
   overview: 'activity',
   links: 'links',
   public: 'public',
   notifications: null,
-  account: null,
+  security: null,
+  data: null,
   danger: null,
 };
 
@@ -169,12 +171,14 @@ export default function ProfilePage() {
     const provider: Provider = code.startsWith('github_') ? 'github' : 'google';
     return { provider, ok: false, text: LINK_ERRORS[code] ?? `Connecting ${PROVIDER_NAMES[provider]} failed. Try again.` };
   });
-  // ?section= keeps the chosen section on reload and in links; a Connect round trip lands on the account section
-  const requested = searchParams.get('section');
+  // ?section= keeps the chosen section on reload and in links; a Connect round trip lands on Security
+  // 'account' is the old name of Security, still in older links
+  const asked = searchParams.get('section');
+  const requested = asked === 'account' ? 'security' : asked;
   const section: Section = isSection(requested)
     ? requested
     : searchParams.get('google') || searchParams.get('github') || searchParams.get('error')
-      ? 'account'
+      ? 'security'
       : 'overview';
   const showSection = (id: Section) =>
     setSearchParams(
@@ -202,6 +206,8 @@ export default function ProfilePage() {
   const [newPassword, setNewPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [sendingLink, setSendingLink] = useState(false);
+  const [linkSent, setLinkSent] = useState(false);
 
   const [confirmText, setConfirmText] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
@@ -220,11 +226,26 @@ export default function ProfilePage() {
   }, [reloadKey]);
 
   // Drop the one-time ?google / ?github / ?error parameters so a reload doesn't show the message again,
-  // staying on the account section where the message is shown
+  // staying on Security, where the message is shown
   useEffect(() => {
     if (searchParams.has('google') || searchParams.has('github') || searchParams.has('error'))
-      setSearchParams({ section: 'account' }, { replace: true });
+      setSearchParams({ section: 'security' }, { replace: true });
   }, [searchParams, setSearchParams]);
+
+  // No current password to check, so the password is set from a link only the owner of the inbox gets
+  const handleSendPasswordLink = async () => {
+    if (!user) return;
+    setSendingLink(true);
+    setPasswordError(null);
+    try {
+      await api.forgotPassword(user.email);
+      setLinkSent(true);
+    } catch (err) {
+      setPasswordError(errorMessage(err));
+    } finally {
+      setSendingLink(false);
+    }
+  };
 
   const handleDisconnect = async (provider: Provider) => {
     if (!user) return;
@@ -478,11 +499,11 @@ export default function ProfilePage() {
               </>
             )}
 
-            {section === 'account' && (
+            {section === 'security' && (
               <>
                 {user.isDemo && (
                   <section className="bg-surface border border-rule rounded-2xl px-5 py-5">
-                    <h2 className="font-display text-lg font-semibold">Account</h2>
+                    <h2 className="font-display text-lg font-semibold">Security</h2>
                     <p className="mt-2 text-sm text-ink-2">
                       Demo accounts have no password or Google or GitHub sign-in, and are deleted after 24 hours. Create your own
                       account to keep your hackathons.
@@ -493,7 +514,7 @@ export default function ProfilePage() {
                 {!user.isDemo && (
                   <section aria-labelledby="signin-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
                     <h2 id="signin-heading" className="font-display text-lg font-semibold">
-                      How you sign in
+                      Sign-in methods
                     </h2>
                     <ul className="mt-3 text-sm divide-y divide-rule">
                       <li className="flex items-center justify-between gap-4 py-2.5">
@@ -565,17 +586,20 @@ export default function ProfilePage() {
                     )}
                     {(!user.hasGoogle || !user.hasGithub) && (
                       <p className="mt-2 text-xs text-ink-3">
-                        Connect the Google or GitHub account you use to sign in with one click. Your password keeps working
-                        too.
+                        Connect the Google or GitHub account you use to sign in with one click.
+                        {user.hasPassword && ' Your password keeps working too.'}
                       </p>
                     )}
+                  </section>
+                )}
 
-                    {user.hasPassword && (
-                      <form onSubmit={handleChangePassword} className="mt-5 pt-5 border-t border-rule space-y-3">
-                        <h3 className="text-sm font-semibold flex items-center gap-2">
-                          <KeyRound className="w-4 h-4 text-ink-3" />
-                          Change password
-                        </h3>
+                {!user.isDemo && (
+                  <section aria-labelledby="password-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
+                    <h2 id="password-heading" className="font-display text-lg font-semibold">
+                      Password
+                    </h2>
+                    {user.hasPassword ? (
+                      <form onSubmit={handleChangePassword} className="mt-3 space-y-3">
                         {passwordError && (
                           <p role="alert" className="px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
                             {passwordError}
@@ -614,30 +638,37 @@ export default function ProfilePage() {
                         </div>
                         <p className="text-xs text-ink-3">At least 8 characters. Other devices will be signed out.</p>
                         <button type="submit" className="btn btn-secondary" disabled={savingPassword}>
+                          <KeyRound className="w-4 h-4" />
                           {savingPassword ? 'Changing…' : 'Change password'}
                         </button>
                       </form>
+                    ) : (
+                      <>
+                        <p className="mt-2 text-sm text-ink-2 max-w-prose">
+                          You have no password yet. We can email a link to <span className="break-all">{user.email}</span> to set one,
+                          so you can also sign in with your email or username.
+                        </p>
+                        {passwordError && (
+                          <p role="alert" className="mt-3 px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
+                            {passwordError}
+                          </p>
+                        )}
+                        {linkSent ? (
+                          <p role="status" className="mt-3 px-4 py-3 rounded-lg bg-ok-soft text-ok text-sm">
+                            Check your inbox and spam folder for the link. Setting the password signs out your other devices.
+                          </p>
+                        ) : (
+                          <button onClick={handleSendPasswordLink} disabled={sendingLink} className="btn btn-secondary mt-4 max-w-full whitespace-normal">
+                            <KeyRound className="w-4 h-4" />
+                            {sendingLink ? 'Sending…' : 'Email me a link to set a password'}
+                          </button>
+                        )}
+                      </>
                     )}
                   </section>
                 )}
 
                 {!user.isDemo && <GitHubRepoAccess />}
-
-                <AndroidDownload card="Android app" />
-
-                <section aria-labelledby="export-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
-                  <h2 id="export-heading" className="font-display text-lg font-semibold">
-                    Your data
-                  </h2>
-                  <p className="mt-2 text-sm text-ink-2 max-w-prose">
-                    Download your account details, hackathons, projects and activity as one JSON file, to keep a copy or
-                    move it somewhere else.
-                  </p>
-                  <a href="/api/profile/me/export" download className="btn btn-secondary mt-4">
-                    <Download className="w-4 h-4" />
-                    Download your data
-                  </a>
-                </section>
 
                 {/* Devices (demo accounts cannot sign back in, so this would only lock them out) */}
                 {!user.isDemo && (
@@ -654,6 +685,26 @@ export default function ProfilePage() {
                     </button>
                   </section>
                 )}
+              </>
+            )}
+
+            {section === 'data' && (
+              <>
+                <AndroidDownload card="Android app" />
+
+                <section aria-labelledby="export-heading" className="bg-surface border border-rule rounded-2xl px-5 py-5">
+                  <h2 id="export-heading" className="font-display text-lg font-semibold">
+                    Your data
+                  </h2>
+                  <p className="mt-2 text-sm text-ink-2 max-w-prose">
+                    Download your account details, hackathons, projects and activity as one JSON file, to keep a copy or
+                    move it somewhere else.
+                  </p>
+                  <a href="/api/profile/me/export" download className="btn btn-secondary mt-4">
+                    <Download className="w-4 h-4" />
+                    Download your data
+                  </a>
+                </section>
               </>
             )}
 

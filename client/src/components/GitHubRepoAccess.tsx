@@ -106,7 +106,7 @@ export const GitHubRepoAccess: React.FC = () => {
         <div className="mt-4 flex flex-wrap gap-2">
           {isNativeApp() ? (
             <p className="text-sm text-ink-3">
-              {connected ? 'Change what you share' : 'Connect GitHub'} from the Hackcrew website, then use it in the app.
+              {connected ? 'Change what you share' : 'Share repositories'} from the Hackcrew website, then use it in the app.
             </p>
           ) : (
             // Full-page navigations: the server sends the browser to GitHub and back to this page
@@ -114,7 +114,7 @@ export const GitHubRepoAccess: React.FC = () => {
               {connected ? 'Choose repositories' : (
                 <>
                   <GitHubLogo />
-                  Connect GitHub
+                  Share repositories
                 </>
               )}
             </a>

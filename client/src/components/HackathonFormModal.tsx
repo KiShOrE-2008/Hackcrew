@@ -309,8 +309,8 @@ const HackathonForm: React.FC<HackathonFormProps> = ({ hackathon, startTab, team
       </select>
     </div>
   );
-  const dateField = (id: string, label: string, value: string, onChange: (value: string) => void, className = '') => (
-    <div className={className}>
+  const dateField = (id: string, label: string, value: string, onChange: (value: string) => void) => (
+    <div>
       <label htmlFor={id} className="field-label">{label}</label>
       <input id={id} type="datetime-local" value={value} onChange={(e) => onChange(e.target.value)} className="field tabular-nums" />
     </div>
@@ -319,8 +319,10 @@ const HackathonForm: React.FC<HackathonFormProps> = ({ hackathon, startTab, team
   const addBody = (
     <>
       <EventImport onFill={fillFrom} isDeadline={(iso) => submissionDeadline !== '' && submissionDeadline === toDateTimeLocal(iso)} />
-      {nameField}
-      {teamField}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-5">
+        {nameField}
+        {teamField}
+      </div>
       <div>
         <label htmlFor="hf-deadline" className="field-label">Submission deadline</label>
         <input
@@ -372,8 +374,8 @@ const HackathonForm: React.FC<HackathonFormProps> = ({ hackathon, startTab, team
             {websiteField}
             {trackField}
             {formatField}
-            {dateField('hf-kickoff', 'Kickoff', kickoffDate, setKickoffDate, 'sm:col-span-2')}
-            {hasRegistration && dateField('hf-registration', 'Registration closes', registrationDeadline, setRegistrationDeadline, 'sm:col-span-2')}
+            {dateField('hf-kickoff', 'Kickoff', kickoffDate, setKickoffDate)}
+            {hasRegistration && dateField('hf-registration', 'Registration closes', registrationDeadline, setRegistrationDeadline)}
           </div>
         </div>
       </div>
@@ -459,7 +461,7 @@ const HackathonForm: React.FC<HackathonFormProps> = ({ hackathon, startTab, team
         aria-modal="true"
         aria-labelledby="hackathon-form-heading"
         className={`relative flex flex-col bg-paper w-full h-dvh sm:max-h-full sm:border sm:border-rule sm:rounded-2xl animate-rise shadow-2xl shadow-ink/20 ${
-          isEdit ? 'sm:h-[36rem] sm:max-w-2xl' : 'sm:h-auto sm:max-w-lg'
+          isEdit ? 'sm:h-[36rem] sm:max-w-2xl' : 'sm:h-auto sm:max-w-3xl'
         }`}
       >
         <div className="flex shrink-0 items-center justify-between px-5 sm:px-6 h-16 border-b border-rule">
