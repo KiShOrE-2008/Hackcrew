@@ -50,11 +50,12 @@ export async function deleteBlobs(urls: string[]) {
  * and the hours they marked as free go; files they attached stay for the team, without their name
  */
 export async function deleteTracesOf(userId: ObjectId) {
-  const { comments, chatMessages, chatReads, files, events, certificates, hackathons } = await collections();
+  const { comments, chatMessages, chatReads, files, events, certificates, hackathons, sessions } = await collections();
   const free = `availability.${userId.toHexString()}`;
   const blobs = (await certificates.find({ userId }).toArray()).flatMap((c) => (c.file ? [c.file.url] : []));
   await deleteBlobs(blobs);
   await Promise.all([
+    sessions.deleteMany({ userId }),
     certificates.deleteMany({ userId }),
     hackathons.updateMany({ [free]: { $exists: true } }, { $unset: { [free]: '' } }),
     comments.deleteMany({ authorId: userId }),

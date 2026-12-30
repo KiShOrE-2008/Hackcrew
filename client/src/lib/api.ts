@@ -42,6 +42,7 @@ import {
   TeammateHours,
   TeammateCandidate,
   TeamInvite,
+  JudgingItem
 } from './types';
 
 export interface CurrentUser {
@@ -57,8 +58,17 @@ export interface CurrentUser {
   isDemo: boolean;
   // May open the admin page
   isAdmin?: boolean;
+  canChangeEmail?: boolean;
   expiresAt: string | null;
   createdAt: string;
+}
+
+export interface SignedInDevice {
+  id: string;
+  device: string;
+  createdAt: string;
+  lastSeenAt: string;
+  current: boolean;
 }
 
 export class ApiError extends Error {
@@ -341,6 +351,18 @@ export const api = {
     await eraseOffline();
     return done;
   },
+  changeEmail: (newEmail: string, password?: string) =>
+    request<{ ok: true }>('/api/auth/email', { method: 'POST', body: JSON.stringify({ newEmail, password }) }),
+  sessions: () => request<{ sessions: SignedInDevice[] }>('/api/auth/sessions').then((r) => r.sessions),
+  endSession: (id: string) => request<{ ok: true }>(`/api/auth/sessions/${id}`, { method: 'DELETE' }),
+  setStuck: (id: string, taskId: string, stuck: boolean) =>
+    request<{ hackathon: HackathonView }>(`/api/hackathons/${id}/tasks/${taskId}/stuck`, { method: 'POST', body: JSON.stringify({ stuck }) }).then((r) => r.hackathon),
+  saveJudging: (id: string, items: JudgingItem[]) =>
+    request<{ judging: JudgingItem[] }>(`/api/hackathons/${id}/judging`, { method: 'PUT', body: JSON.stringify({ items }) }).then((r) => r.judging),
+  copyTeam: (id: string, fromId: string) =>
+    request<{ hackathon: HackathonView; added: number }>(`/api/hackathons/${id}/team/copy`, { method: 'POST', body: JSON.stringify({ fromId }) }),
+  chatToTask: (kind: 'hackathon' | 'project', id: string, messageId: string) =>
+    request<{ title: string }>(`/api/chat/${kind}/${id}/${messageId}/task`, { method: 'POST' }),
   resendVerification: () => request<{ ok: true }>('/api/auth/resend-verification', { method: 'POST' }),
   verifyEmail: (token: string) =>
     request<{ ok: true }>('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) }),

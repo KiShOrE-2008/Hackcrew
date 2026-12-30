@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { startMonitoring } from '@/lib/monitoring';
 import { createBrowserRouter, redirect } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { api, ApiError, safeNextPath } from '@/lib/api';
+import { api, ApiError, safeNextPath, type CurrentUser } from '@/lib/api';
 import { AppLoading } from '@/components/Loading';
 import { RootLayout, RouteError } from '@/components/RootLayout';
 import { initPwa, isNativeApp } from '@/lib/pwa';
@@ -13,30 +13,44 @@ import './index.css';
 initPwa();
 
 /**
- * Whether the visitor has a session. Only "signed out" counts as no: a server that is down is shown as an error.
- * Once this tab knows the account, pages open without waiting for the server; the page's own requests still
- * send people to sign in if the session has ended in the meantime
+ * The visitor's account, or null when signed out. Only "signed out" counts as no: a server that is down is shown
+ * as an error. Once this tab knows the account, pages open without waiting for the server; the page's own requests
+ * still send people to sign in if the session has ended in the meantime
  */
-async function isSignedIn() {
+async function account() {
   // The header on every signed-in page refreshes the account, so there is no need to ask again here
-  if (api.cached.me()) return true;
+  const known = api.cached.me();
+  if (known) return known;
   try {
-    await api.me();
-    return true;
+    return await api.me();
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401) return false;
+    if (err instanceof ApiError && err.status === 401) return null;
     throw err;
   }
 }
 
-// Pages that need an account send signed-out visitors to /login (and back afterwards)
+const isSignedIn = async () => (await account()) !== null;
+
+// Pages that need an account send signed-out visitors to /login (and back afterwards), and an account that
+// signed up through Google or GitHub to choose its password first
 const requireAuth = async ({ request }: { request: Request }) => {
-  if (!(await isSignedIn())) {
-    const url = new URL(request.url);
-    throw redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
-  }
+  const user = await account();
+  const url = new URL(request.url);
+  const next = encodeURIComponent(url.pathname + url.search);
+  if (!user) throw redirect(`/login?next=${next}`);
+  if (needsPassword(user)) throw redirect(`/set-password?next=${next}`);
   return null;
 };
+
+// Only for the step above: everyone else moves on
+const requirePasswordStep = async ({ request }: { request: Request }) => {
+  const user = await account();
+  if (!user) throw redirect('/login');
+  if (!needsPassword(user)) throw redirect(safeNextPath(new URL(request.url).searchParams.get('next')) ?? '/dashboard');
+  return null;
+};
+
+const needsPassword = (user: CurrentUser) => !user.isDemo && user.emailVerified && !user.hasPassword && (user.hasGoogle || user.hasGithub);
 
 // /login skips ahead when already signed in; if the server cannot be reached the form still shows
 const redirectIfSignedIn = async ({ request }: { request: Request }) => {
@@ -79,6 +93,7 @@ const router = createBrowserRouter([
       { path: '/verify-email', lazy: page(() => import('@/pages/VerifyEmailPage')) },
       { path: '/forgot-password', lazy: page(() => import('@/pages/ForgotPasswordPage')) },
       { path: '/reset-password', lazy: page(() => import('@/pages/ResetPasswordPage')) },
+      { path: '/set-password', lazy: page(() => import('@/pages/SetPasswordPage')), loader: requirePasswordStep },
       // Links in Firebase's verification and reset emails
       { path: '/auth-action', lazy: page(() => import('@/pages/AuthActionPage')) },
       { path: '/invite/:token', lazy: page(() => import('@/pages/InvitePage')) },

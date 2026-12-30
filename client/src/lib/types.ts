@@ -112,6 +112,8 @@ export interface HackathonView {
   retro?: HackathonRetro;
   // Expenses and the prize split; changed only through their own endpoints
   money?: HackathonMoney;
+  // The judges' criteria as a checklist; changed only through its own endpoint
+  judging?: JudgingItem[];
   // The idea board, newest first; set by the server and changed only through its own endpoints
   ideas?: IdeaView[];
   reminders: ReminderSettings;
@@ -268,6 +270,16 @@ export interface TaskView {
   // Set by the server when the task is ticked off, and cleared when it is unticked: when, and by which account
   completedAt?: string | null;
   completedBy?: string | null;
+  // Someone on the team asked for help with it; set only by the server and cleared when it is done
+  stuck?: { by: string; at: string } | null;
+}
+
+/** One thing the judges look for, and whether the project shows it yet */
+export interface JudgingItem {
+  id: string;
+  criterion: string;
+  note: string;
+  covered: boolean;
 }
 
 export type NotificationKind = 'urgent' | 'team' | 'system';

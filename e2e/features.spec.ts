@@ -690,7 +690,7 @@ test('a teammate joins with the code, and both find the hours they share', async
   // A new person types the code, in small letters
   const api = await playwright.request.newContext({ baseURL });
   const email = `joiner-${Date.now()}@example.test`;
-  expect((await api.post('/api/auth/signup', { data: { name: 'Joiner', email, password: 'password-1' } })).status()).toBe(201);
+  expect((await api.post('/api/auth/signup', { data: { name: 'Joiner', email, password: 'tall-lamp-river-7' } })).status()).toBe(201);
   const friend = await browser.newContext({ storageState: await api.storageState() });
   const pageB = await friend.newPage();
   await pageB.goto('/dashboard');

@@ -1,3 +1,6 @@
+import { ChangeEmail } from '@/components/ChangeEmail';
+import { SignedInDevices } from '@/components/SignedInDevices';
+import { PasswordField, PasswordStrength } from '@/components/PasswordFields';
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ArrowLeft, Bell, Check, Copy, Download, ExternalLink, Globe, KeyRound, Link2, LogOut, ShieldCheck, Smartphone, Trash2, UserRound, type LucideIcon } from 'lucide-react';
@@ -204,6 +207,7 @@ export default function ProfilePage() {
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [savingPassword, setSavingPassword] = useState(false);
 
@@ -284,6 +288,10 @@ export default function ProfilePage() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (newPassword !== confirmPassword) {
+      setPasswordError('The two new passwords do not match.');
+      return;
+    }
     setPasswordError(null);
     setSavingPassword(true);
     try {
@@ -291,6 +299,7 @@ export default function ProfilePage() {
       await api.changePassword(first ? undefined : currentPassword, newPassword);
       setCurrentPassword('');
       setNewPassword('');
+      setConfirmPassword('');
       if (first) setUser(await api.me());
       addToast(first ? 'Password set' : 'Password changed', 'Other devices have been signed out. This one stays signed in.');
     } catch (err) {
@@ -596,38 +605,15 @@ export default function ProfilePage() {
                         )}
                         <div className="grid gap-3 sm:grid-cols-2">
                           {user.hasPassword && (
-                            <div>
-                              <label htmlFor="current-password" className="field-label">
-                                Current password
-                              </label>
-                              <input
-                                id="current-password"
-                                type="password"
-                                required
-                                autoComplete="current-password"
-                                value={currentPassword}
-                                onChange={(e) => setCurrentPassword(e.target.value)}
-                                className="field"
-                              />
+                            <div className="sm:col-span-2 sm:w-1/2 sm:pr-1.5">
+                              <PasswordField id="current-password" label="Current password" autoComplete="current-password" value={currentPassword} onChange={setCurrentPassword} />
                             </div>
                           )}
-                          <div>
-                            <label htmlFor="new-password" className="field-label">
-                              New password
-                            </label>
-                            <input
-                              id="new-password"
-                              type="password"
-                              required
-                              minLength={8}
-                              autoComplete="new-password"
-                              value={newPassword}
-                              onChange={(e) => setNewPassword(e.target.value)}
-                              className="field"
-                            />
-                          </div>
+                          <PasswordField id="new-password" label="New password" autoComplete="new-password" minLength={8} value={newPassword} onChange={setNewPassword} />
+                          <PasswordField id="confirm-password" label="Confirm password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={setConfirmPassword} />
                         </div>
-                        <p className="text-xs text-ink-3">At least 8 characters. Other devices will be signed out.</p>
+                        <PasswordStrength value={newPassword} />
+                        <p className="text-xs text-ink-3">Other devices will be signed out.</p>
                         <button type="submit" className="btn btn-secondary" disabled={savingPassword}>
                           <KeyRound className="w-4 h-4" />
                           {savingPassword ? 'Saving…' : user.hasPassword ? 'Change password' : 'Set password'}
@@ -635,6 +621,8 @@ export default function ProfilePage() {
                       </form>
                   </section>
                 )}
+
+                {!user.isDemo && <ChangeEmail user={user} />}
 
                 {!user.isDemo && <GitHubRepoAccess />}
 
@@ -645,8 +633,9 @@ export default function ProfilePage() {
                       Devices
                     </h2>
                     <p className="mt-2 text-sm text-ink-2">
-                      Signed in on a shared or lost device? Sign out everywhere, then sign in again here.
+                      Signed in on a shared or lost device? Sign it out here, or sign out everywhere.
                     </p>
+                    <SignedInDevices />
                     <button onClick={handleSignOutEverywhere} className="btn btn-secondary mt-4">
                       <LogOut className="w-4 h-4" />
                       Sign out of all devices

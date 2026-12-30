@@ -76,6 +76,8 @@ export const env = {
   // "Name <address>". With Brevo the address must be a sender verified in your Brevo account
   emailFrom: process.env.EMAIL_FROM || 'Hackcrew <onboarding@resend.dev>',
   emailTransport: emailTransport(),
+  // Whether mail to any address arrives (locally it is printed instead); changing your email needs it
+  canSendMail: emailTransport() !== 'log' || !isProduction,
   // Protects POST /api/cron/reminders for hosts that run scheduled jobs
   cronSecret: process.env.CRON_SECRET,
   // Who can open the admin page: comma-separated emails of verified accounts; nobody without it

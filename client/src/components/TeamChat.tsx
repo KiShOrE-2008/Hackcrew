@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { MessagesSquare, Pencil, SendHorizontal, Trash2, X } from 'lucide-react';
+import { ListPlus, MessagesSquare, Pencil, SendHorizontal, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { ChatMessage } from '@/lib/types';
 import { generateId } from '@/lib/utils';
@@ -151,6 +151,18 @@ const ChatPanel: React.FC<Props & { onClose: () => void }> = ({ kind, id, title,
     void deliver({ key: generateId(), text: value, failed: null });
   };
 
+  const [added, setAdded] = useState<string | null>(null);
+  const makeTask = async (m: ChatMessage) => {
+    try {
+      const { title } = await api.chatToTask(kind, id, m.id);
+      setAdded(title);
+      // The page behind the chat loads the new task
+      window.dispatchEvent(new Event('offline-synced'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add the task.');
+    }
+  };
+
   const remove = async (m: ChatMessage) => {
     if (!confirm('Delete this message for everyone?')) return;
     try {
@@ -241,6 +253,15 @@ const ChatPanel: React.FC<Props & { onClose: () => void }> = ({ kind, id, title,
                         <Rich text={m.text} />
                         {m.edited && <span className="text-xs text-ink-3"> (edited)</span>}
                       </p>
+                      <button
+                        type="button"
+                        onClick={() => makeTask(m)}
+                        className="icon-btn opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
+                        aria-label={`Make a task from: ${m.text.slice(0, 40)}`}
+                        title="Make a task"
+                      >
+                        <ListPlus className="w-3.5 h-3.5" />
+                      </button>
                       {m.mine && now - Date.parse(m.createdAt) < EDIT_MS && (
                         <button
                           type="button"
@@ -299,6 +320,11 @@ const ChatPanel: React.FC<Props & { onClose: () => void }> = ({ kind, id, title,
         {error && (
           <p role="alert" className="mb-2 text-xs text-danger">
             {error}
+          </p>
+        )}
+        {added && (
+          <p role="status" className="mb-2 text-xs text-ok break-words">
+            Added to tasks: {added.slice(0, 80)}
           </p>
         )}
         {editing && (

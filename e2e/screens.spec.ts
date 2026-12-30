@@ -214,7 +214,7 @@ test('a long name, username and email stay inside the profile card', async ({ br
   const api = await playwright.request.newContext({ baseURL });
   const id = Date.now().toString(36);
   const email = `a-rather-long-address-without-a-break-anywhere-${id}@university-of-somewhere.example.test`;
-  const made = await api.post('/api/auth/signup', { data: { name: 'Sowmiya Ramesh Venkataramanan The Twenty-Ninth', email, password: 'password-1' } });
+  const made = await api.post('/api/auth/signup', { data: { name: 'Sowmiya Ramesh Venkataramanan The Twenty-Ninth', email, password: 'tall-lamp-river-7' } });
   expect(made.status()).toBe(201);
   const page = await (await browser.newContext({ storageState: await api.storageState() })).newPage();
   for (const width of [320, 768, 1024, 1366]) {

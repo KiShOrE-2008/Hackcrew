@@ -17,8 +17,11 @@ export function atVersion(version: number | undefined): Filter<HackathonDoc> {
  */
 export function stampTasks(next: TaskView[], previous: TaskView[], userId: ObjectId): TaskView[] {
   const now = new Date().toISOString();
-  return next.map((t) => {
-    const before = previous.find((p) => p.id === t.id);
+  return next.map((sent) => {
+    const before = previous.find((p) => p.id === sent.id);
+    // The cry for help is the server's to keep, and ends when the task is done
+    const { stuck: _stuck, ...rest } = sent;
+    const t = before?.stuck && !sent.completed ? { ...rest, stuck: before.stuck } : rest;
     if (!t.completed) return { ...t, completedAt: null, completedBy: null };
     if (before?.completed) return { ...t, completedAt: before.completedAt ?? null, completedBy: before.completedBy ?? null };
     return { ...t, completedAt: now, completedBy: userId.toHexString() };

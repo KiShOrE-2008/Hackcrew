@@ -18,8 +18,9 @@ import { inviteEmail, teamUpdateEmail } from '../emails.js';
 import { isDeliverable, sendMail } from '../mailer.js';
 import { hashToken, newRawToken } from '../tokens.js';
 import { areFriends, sendFriendRequest } from './friends.js';
-import { notifyUser } from '../push.js';
-import { postFinishedTasks } from '../discord.js';
+import { notify, notifyUser } from '../push.js';
+import { hit } from '../rate-limit.js';
+import { plain, postFinishedTasks, postUpdate } from '../discord.js';
 import { atVersion, changeTasks, stampTasks } from '../hackathon-tasks.js';
 import type { MyTask, TaskView } from '../../../client/src/lib/types.js';
 import { teamActivityOf } from '../activity.js';
@@ -35,6 +36,7 @@ const NOT_FOUND = 'Hackathon not found. It may have been deleted, or you are no 
 const OWNER_ONLY = 'Only the person who added this hackathon can do that.';
 const INVITE_DAYS = 14;
 const TEAM_EMAIL_COOLDOWN_MS = 10 * 60 * 1000;
+const STUCK_ALERTS = { name: 'stuck-alert', max: 10, windowMs: 60 * 60 * 1000 };
 
 const importSchema = z.object({ hackathons: z.array(hackathonInputSchema).min(1).max(100) });
 const taskPatchSchema = z.object({ completed: z.boolean() });
@@ -416,6 +418,112 @@ hackathonsRouter.patch('/:id/tasks/:taskId', async (req, res) => {
   res.json({ hackathon: await fullView(result.doc, currentUserId(res)) });
 });
 
+// "I'm stuck" on a task, or no longer: the team is told when it starts
+hackathonsRouter.post('/:id/tasks/:taskId/stuck', async (req, res) => {
+  const filter = accessibleById(req.params.id, res);
+  if (!filter) return notFound(res);
+  const parsed = z.object({ stuck: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Send { "stuck": true | false }.' });
+    return;
+  }
+  const userId = currentUserId(res);
+  const { users, hackathons } = await collections();
+  const current = await hackathons.findOne(filter);
+  if (!current) return notFound(res);
+  const task = current.tasks.find((t) => t.id === req.params.taskId);
+  if (!task || task.completed) {
+    res.status(404).json({ error: 'That task is done or no longer exists.' });
+    return;
+  }
+  const { stuck } = parsed.data;
+  const me = await users.findOne({ _id: userId }, { projection: { name: 1 } });
+  const changed = await hackathons.updateOne(
+    // Only an actual change counts, so pressing twice tells the team once
+    { _id: current._id, tasks: { $elemMatch: { id: task.id, completed: false, 'stuck.at': { $exists: !stuck } } } },
+    {
+      ...(stuck ? { $set: { 'tasks.$.stuck': { by: me?.name ?? 'Someone', at: new Date().toISOString() }, updatedAt: new Date() } } : { $unset: { 'tasks.$.stuck': '' as const } }),
+      $inc: { version: 1 },
+    }
+  );
+  if (changed.modifiedCount && stuck && (await hit(STUCK_ALERTS, userId.toHexString())).allowed) {
+    const others = [current.ownerId, ...(current.memberIds ?? [])].filter((id) => !id.equals(userId));
+    await notify(others, {
+      topic: 'tasks',
+      title: `${me?.name ?? 'A teammate'} is stuck`,
+      body: `${task.title} (${current.title})`,
+      url: `/dashboard/hackathons/${current._id.toHexString()}`,
+      tag: `stuck-${current._id.toHexString()}-${task.id}`,
+    });
+    await postUpdate(current, `🆘 **${plain(me?.name ?? 'A teammate', 30)}** is stuck on **${plain(task.title, 80)}** (${plain(current.title, 60)}). Can someone help?`);
+  }
+  const doc = await hackathons.findOne(filter);
+  if (!doc) return notFound(res);
+  res.json({ hackathon: await fullView(doc, userId) });
+});
+
+const judgingSchema = z.object({
+  items: z
+    .array(z.object({ id: z.string().min(1).max(100), criterion: z.string().trim().min(1).max(100), note: z.string().trim().max(500), covered: z.boolean() }))
+    .max(20, 'Up to 20 criteria.'),
+});
+
+// The judging checklist, saved on its own so it never collides with other edits
+hackathonsRouter.put('/:id/judging', async (req, res) => {
+  const filter = accessibleById(req.params.id, res);
+  if (!filter) return notFound(res);
+  const parsed = judgingSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0].message });
+    return;
+  }
+  const { hackathons } = await collections();
+  const saved = await hackathons.updateOne(filter, { $set: { judging: parsed.data.items, updatedAt: new Date() } });
+  if (!saved.matchedCount) return notFound(res);
+  res.json({ judging: parsed.data.items });
+});
+
+// Invite everyone from another hackathon the lead is on
+hackathonsRouter.post('/:id/team/copy', async (req, res) => {
+  const filter = accessibleById(req.params.id, res);
+  const parsed = z.object({ fromId: z.string().regex(/^[a-f0-9]{24}$/) }).safeParse(req.body);
+  if (!filter || !parsed.success) return notFound(res);
+  const userId = currentUserId(res);
+  const { users, hackathons } = await collections();
+  const doc = await hackathons.findOne(filter);
+  const source = await hackathons.findOne({ _id: new ObjectId(parsed.data.fromId), ...accessFilter(userId) });
+  if (!doc || !source) return notFound(res);
+  if (!doc.ownerId.equals(userId)) {
+    res.status(403).json({ error: OWNER_ONLY });
+    return;
+  }
+  const inviter = (await users.findOne({ _id: userId }))!;
+  if (inviter.isDemo) {
+    res.status(403).json({ error: 'Demo accounts cannot invite people. Create an account to build a team.' });
+    return;
+  }
+  let current = doc;
+  let added = 0;
+  for (const person of source.operatives) {
+    const account = person.userId || person.invitedUserId;
+    const email = person.email.toLowerCase();
+    if (current.operatives.length >= 50 || account === userId.toHexString() || (!account && (!email || email === inviter.email))) continue;
+    if (account) {
+      if (current.operatives.some((o) => o.userId === account || o.invitedUserId === account)) continue;
+      const target = await users.findOne({ _id: new ObjectId(account), isDemo: { $ne: true } });
+      if (!target || current.ownerId.equals(target._id)) continue;
+      let friends = await areFriends(userId, target._id);
+      if (!friends) friends = (await sendFriendRequest(userId, target._id)) === 'accepted';
+      current = (await inviteAccount(current, inviter, target, person.role, !friends)).hackathon;
+    } else {
+      if (current.operatives.some((o) => o.email.toLowerCase() === email)) continue;
+      current = (await inviteAddress(current, inviter, email, person.name, person.role)).hackathon;
+    }
+    added++;
+  }
+  res.json({ hackathon: await fullView(current, userId), added });
+});
+
 hackathonsRouter.delete('/:id', async (req, res) => {
   const filter = accessibleById(req.params.id, res);
   const { hackathons, invites, projects } = await collections();
@@ -487,6 +595,47 @@ async function inviteAccount(doc: HackathonDoc, inviter: UserDoc, target: UserDo
   return { hackathon: updated!, emailed };
 }
 
+/** Adds someone by email address, and emails them an invite when this account may send one */
+async function inviteAddress(doc: HackathonDoc, inviter: UserDoc | null, email: string, name: string | undefined, role: string) {
+  const { hackathons, invites } = await collections();
+  const namePart = email.split('@')[0];
+  const operative = {
+    id: `op-${new ObjectId().toHexString()}`,
+    name: name || namePart.charAt(0).toUpperCase() + namePart.slice(1),
+    email,
+    role,
+    avatar: '',
+    userId: null,
+    invitePending: true,
+    joinedAt: null,
+  };
+
+  const updated = await hackathons.findOneAndUpdate(
+    { _id: doc._id },
+    { $push: { operatives: operative }, $set: { updatedAt: new Date() }, $inc: { version: 1 } },
+    { returnDocument: 'after' }
+  );
+
+  // Demo accounts can list teammates but never send email
+  let emailed = false;
+  if (!inviter?.isDemo && isDeliverable(email)) {
+    const token = newRawToken();
+    await invites.insertOne({
+      _id: new ObjectId(),
+      hackathonId: doc._id,
+      operativeId: operative.id,
+      email,
+      invitedBy: inviter!._id,
+      tokenHash: hashToken(token),
+      createdAt: new Date(),
+      expiresAt: new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000),
+    });
+    emailed = await sendMail(inviteEmail(email, inviter?.name ?? 'A teammate', doc, token));
+  }
+
+  return { hackathon: updated!, emailed };
+}
+
 // Add someone to the team list and invite them to join on Hackcrew
 hackathonsRouter.post('/:id/team', async (req, res) => {
   const filter = accessibleById(req.params.id, res);
@@ -498,7 +647,7 @@ hackathonsRouter.post('/:id/team', async (req, res) => {
   }
 
   const userId = currentUserId(res);
-  const { users, hackathons, invites } = await collections();
+  const { users, hackathons } = await collections();
   const doc = await hackathons.findOne(filter);
   if (!doc) return notFound(res);
   if (!doc.ownerId.equals(userId)) {
@@ -549,42 +698,9 @@ hackathonsRouter.post('/:id/team', async (req, res) => {
     res.status(409).json({ error: `${email} is already on the team.` });
     return;
   }
-  const namePart = email.split('@')[0];
-  const operative = {
-    id: `op-${new ObjectId().toHexString()}`,
-    name: parsed.data.name || namePart.charAt(0).toUpperCase() + namePart.slice(1),
-    email,
-    role,
-    avatar: '',
-    userId: null,
-    invitePending: true,
-    joinedAt: null,
-  };
+  const { hackathon: updated, emailed } = await inviteAddress(doc, inviter, email, parsed.data.name, role);
 
-  const updated = await hackathons.findOneAndUpdate(
-    { _id: doc._id },
-    { $push: { operatives: operative }, $set: { updatedAt: new Date() }, $inc: { version: 1 } },
-    { returnDocument: 'after' }
-  );
-
-  // Demo accounts can list teammates but never send email
-  let emailed = false;
-  if (!inviter?.isDemo && isDeliverable(email)) {
-    const token = newRawToken();
-    await invites.insertOne({
-      _id: new ObjectId(),
-      hackathonId: doc._id,
-      operativeId: operative.id,
-      email,
-      invitedBy: userId,
-      tokenHash: hashToken(token),
-      createdAt: new Date(),
-      expiresAt: new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000),
-    });
-    emailed = await sendMail(inviteEmail(email, inviter?.name ?? 'A teammate', doc, token));
-  }
-
-  res.status(201).json({ hackathon: await fullView(updated!, userId), emailed });
+  res.status(201).json({ hackathon: await fullView(updated, userId), emailed });
 });
 
 // Remove someone from the team. The owner can remove anyone else; a member can remove only themselves (leave)

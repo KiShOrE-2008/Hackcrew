@@ -1,6 +1,9 @@
 import { SignJWT, jwtVerify } from 'jose';
 import type { CookieOptions, Request, Response } from 'express';
 import { env } from './env.js';
+import { ObjectId } from 'mongodb';
+import { collections } from './db.js';
+import { deviceName, endSession } from './sessions.js';
 
 export const SESSION_COOKIE = 'session';
 const SESSION_DAYS = 7;
@@ -10,6 +13,8 @@ export interface SessionPayload {
   // Must match the user's sessionVersion; bumping that number signs out every existing session
   version: number;
   expiresAt: string;
+  // Its entry in the sessions collection; sign-ins from before that list have none
+  sid?: string;
   // When the sign-in happened, in seconds; set by the token itself
   iat?: number;
 }
@@ -39,6 +44,7 @@ export async function decrypt(token: string | undefined): Promise<SessionPayload
       userId: payload.userId,
       version: typeof payload.version === 'number' ? payload.version : 0,
       expiresAt: String(payload.expiresAt),
+      sid: typeof payload.sid === 'string' ? payload.sid : undefined,
       iat: payload.iat,
     };
   } catch {
@@ -59,7 +65,21 @@ export async function createSession(
   expiresAt?: Date
 ) {
   const expires = expiresAt ?? new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  // Signing in again in the same browser replaces its old entry
+  await endSession((await readSession(res.req))?.sid);
+  const id = new ObjectId();
+  const { sessions } = await collections();
+  await sessions.insertOne({
+    _id: id,
+    userId: new ObjectId(user._id.toHexString()),
+    version: user.sessionVersion ?? 0,
+    device: deviceName(res.req.headers['user-agent']),
+    createdAt: new Date(),
+    lastSeenAt: new Date(),
+    expiresAt: expires,
+  });
   const token = await encrypt({
+    sid: id.toHexString(),
     userId: user._id.toHexString(),
     version: user.sessionVersion ?? 0,
     expiresAt: expires.toISOString(),

@@ -320,7 +320,7 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
     const { hashToken } = await import('../src/tokens.ts');
     const lead = new ObjectId();
     const hackathonId = new ObjectId();
-    const made = await fetch(`${base}/api/auth/signup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Lead', email: 'lead@example.test', password: 'password-1' }) });
+    const made = await fetch(`${base}/api/auth/signup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Lead', email: 'lead@example.test', password: 'tall-lamp-river-7' }) });
     const cookie = made.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const ownerId = new ObjectId((await made.json()).user.id as string);
     await db.collection('hackathons').insertOne({ _id: hackathonId, ownerId, memberIds: [], title: 'T', teamName: 'Team', operatives: [{ id: 'op-1', name: 'F' }], tasks: [], version: 0 });
@@ -338,7 +338,7 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
     const made = await fetch(`${base}/api/auth/signup`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name, email: `${name.toLowerCase()}-${process.pid}@example.test`, password: 'password-1' }),
+      body: JSON.stringify({ name, email: `${name.toLowerCase()}-${process.pid}@example.test`, password: 'tall-lamp-river-7' }),
     });
     assert.equal(made.status, 201);
     const cookie = made.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -940,6 +940,97 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
     assert.equal((await set({ newPassword: 'second-password-1' }, `session=${old}`)).status, 401);
     assert.equal((await set({ newPassword: 'second-password-1' }, cookie)).status, 400);
     assert.equal((await set({ currentPassword: 'first-password-1', newPassword: 'second-password-1' }, cookie)).status, 200);
+  });
+
+  test('weak passwords are refused, and each sign-in can be listed and ended', async () => {
+    const who = await regular();
+    const post = (path: string, body: object, cookie?: string) =>
+      fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+    const email = `devices-${who._id}@example.test`;
+    for (const password of ['12345678', 'Password-123', 'zzzzzzzzzz']) {
+      assert.equal((await post('/api/auth/signup', { name: 'Weak', email, password })).status, 400);
+    }
+    const made = await post('/api/auth/signup', { name: 'Two', email, password: 'tall-lamp-river-7' });
+    const first = made.headers.get('set-cookie')!.split(';')[0];
+    const second = (await post('/api/auth/login', { login: email, password: 'tall-lamp-river-7' })).headers.get('set-cookie')!.split(';')[0];
+    const list = async (cookie: string) => fetch(`${base}/api/auth/sessions`, { headers: { cookie } });
+    const { sessions } = await (await list(first)).json();
+    assert.equal(sessions.length, 2);
+    const other = sessions.find((s: { current: boolean }) => !s.current);
+    // Someone else cannot end it
+    await who.call(`/api/auth/sessions/${other.id}`, { method: 'DELETE' });
+    assert.equal((await list(second)).status, 200);
+    await fetch(`${base}/api/auth/sessions/${other.id}`, { method: 'DELETE', headers: { cookie: first } });
+    assert.equal((await list(second)).status, 401);
+    assert.equal((await list(first)).status, 200);
+    await post('/api/auth/logout', {}, first);
+    assert.equal((await list(first)).status, 401);
+  });
+
+  test('the email address moves only after the new one confirms', async () => {
+    const email = `old-${process.pid}@example.test`;
+    const next = `new-${process.pid}@example.test`;
+    const post = (path: string, body: object, cookie?: string) =>
+      fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+    const cookie = (await post('/api/auth/signup', { name: 'Mover', email, password: 'tall-lamp-river-7' })).headers.get('set-cookie')!.split(';')[0];
+    assert.equal((await post('/api/auth/email', { newEmail: next, password: 'wrong' }, cookie)).status, 400);
+    const printed: string[] = [];
+    const log = console.log;
+    console.log = (...args: unknown[]) => void printed.push(args.join(' '));
+    try {
+      assert.equal((await post('/api/auth/email', { newEmail: next, password: 'tall-lamp-river-7' }, cookie)).status, 200);
+    } finally {
+      console.log = log;
+    }
+    const me = async () => (await (await fetch(`${base}/api/auth/me`, { headers: { cookie } })).json()).user.email;
+    assert.equal(await me(), email);
+    const token = decodeURIComponent(/change=1&token=([\w%-]+)/.exec(printed.join('\n'))![1]);
+    assert.equal((await post('/api/auth/verify-email', { token })).status, 200);
+    assert.equal(await me(), next);
+    assert.equal((await post('/api/auth/verify-email', { token })).status, 400);
+  });
+
+  test('stuck, judging, chat tasks, team reuse and the last-day alerts stay within the team', async () => {
+    const lead = await regular();
+    const outsider = await regular();
+    const make = async (title: string, deadline: string | null) =>
+      (await (await lead.call('/api/hackathons', { method: 'POST', body: JSON.stringify({ title, code: 'H', psId: '', problemStatement: '', completion: 0, timeRemaining: '', bannerImage: '', mode: null, websiteLink: null, registrationDeadline: null, shortlistDate: null, finalPresentationDate: null, teamName: 'T', domain: 'Web', status: 'in_progress', priority: 'medium', kickoffDate: new Date().toISOString(), submissionDeadline: deadline, operatives: [], tasks: [{ id: 't1', title: 'Demo', completed: false, weight: 1, assigneeName: 'Unassigned', assigneeAvatar: '' }] }) })).json()).hackathon;
+    const soon = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    const h = await make('Sprint', soon);
+    assert.ok(h, 'hackathon created');
+    const post = (who: typeof lead, path: string, body: object = {}, method = 'POST') => who.call(path, { method, body: JSON.stringify(body) });
+
+    assert.equal((await post(outsider, `/api/hackathons/${h.id}/tasks/t1/stuck`, { stuck: true })).status, 404);
+    const stuck = (await (await post(lead, `/api/hackathons/${h.id}/tasks/t1/stuck`, { stuck: true })).json()).hackathon;
+    assert.ok(stuck.tasks[0].stuck);
+    // An ordinary save keeps it, and finishing the task clears it
+    const kept = (await (await post(lead, `/api/hackathons/${h.id}`, stuck, 'PUT')).json()).hackathon;
+    assert.ok(kept.tasks[0].stuck);
+    const done = (await (await post(lead, `/api/hackathons/${h.id}/tasks/t1`, { completed: true }, 'PATCH')).json()).hackathon;
+    assert.equal(done.tasks[0].stuck, undefined);
+
+    const items = [{ id: 'j1', criterion: 'Impact', note: '', covered: true }];
+    assert.equal((await post(outsider, `/api/hackathons/${h.id}/judging`, { items }, 'PUT')).status, 404);
+    assert.equal((await post(lead, `/api/hackathons/${h.id}/judging`, { items }, 'PUT')).status, 200);
+
+    const { message } = await (await post(lead, `/api/chat/hackathon/${h.id}`, { text: 'Record the video' })).json();
+    assert.equal((await post(outsider, `/api/chat/hackathon/${h.id}/${message.id}/task`)).status, 404);
+    assert.equal((await post(lead, `/api/chat/hackathon/${h.id}/${message.id}/task`)).status, 201);
+    const after = (await (await lead.call(`/api/hackathons/${h.id}`)).json()).hackathon;
+    assert.ok(after.tasks.some((t: { title: string }) => t.title === 'Record the video'));
+    assert.equal(after.judging.length, 1);
+
+    const first = await make('Earlier', null);
+    await post(lead, `/api/hackathons/${first.id}/team`, { email: 'mate@example.test', role: 'Developer' });
+    assert.equal((await post(outsider, `/api/hackathons/${h.id}/team/copy`, { fromId: first.id })).status, 404);
+    const copied = await (await post(lead, `/api/hackathons/${h.id}/team/copy`, { fromId: first.id })).json();
+    assert.equal(copied.added, 1);
+    assert.equal((await (await post(lead, `/api/hackathons/${h.id}/team/copy`, { fromId: first.id })).json()).added, 0);
+
+    const { sendDueReminders } = await import('../src/reminders.ts');
+    await sendDueReminders();
+    const sent = (await lead.db.collection('hackathons').findOne({ title: 'Sprint', ownerId: lead._id }))!.remindersSent as string[];
+    assert.deepEqual(sent.filter((k) => k.includes('|h')).sort(), [`${soon}|h24`, `${soon}|h3`, `${soon}|h6`]);
   });
 
   test('AI helpers: off for demo accounts and other teams, private details stay out, and limits fall through to the next model', async () => {

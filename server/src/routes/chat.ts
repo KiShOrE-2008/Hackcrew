@@ -11,6 +11,9 @@ import { currentUserId, requireUser } from '../auth-middleware.js';
 import { accessFilter, type ChatMessageDoc } from '../models.js';
 import { hit, tooMany } from '../rate-limit.js';
 import { notify } from '../push.js';
+import { changeTasks } from '../hackathon-tasks.js';
+import { addCard } from './project-board.js';
+import { taskCreateSchema } from './project-shared.js';
 import { mentionedIn, parentFor, teamOf, type Parent } from './comments.js';
 import type { ChatMessage } from '../../../client/src/lib/types.js';
 
@@ -184,6 +187,39 @@ chatRouter.post('/:kind/:id', async (req, res) => {
   await chatMessages.insertOne(message);
   await tellTeam(parent, message, mentionedIn(message.text, people, viewer));
   res.status(201).json({ message: toView(message, viewer) });
+});
+
+// A message becomes a task of the hackathon, or a card of the project
+chatRouter.post('/:kind/:id/:messageId/task', async (req, res) => {
+  const parent = await parentFor(req.params.kind, req.params.id, res);
+  const { chatMessages, users } = await collections();
+  const message =
+    parent && ObjectId.isValid(req.params.messageId)
+      ? await chatMessages.findOne({ _id: new ObjectId(req.params.messageId), parentId: parent.doc._id, deletedAt: { $exists: false } })
+      : null;
+  if (!parent || !message) {
+    res.status(404).json({ error: NOT_FOUND });
+    return;
+  }
+  const viewer = currentUserId(res);
+  const title = message.text.replace(/\s+/g, ' ').trim().slice(0, 300);
+  const filter = { _id: parent.doc._id, ...accessFilter(viewer) };
+  if (parent.kind === 'hackathon') {
+    const task = { id: `t-${new ObjectId().toHexString()}`, title, completed: false, weight: 1, assigneeId: null, assigneeName: 'Unassigned', assigneeAvatar: '', dueDate: null };
+    const result = await changeTasks(filter, viewer, (h) => (h.tasks.length >= 500 ? 'A hackathon can have up to 500 tasks.' : [...h.tasks, task]));
+    if (typeof result === 'string' || 'stopped' in result) {
+      res.status(409).json({ error: typeof result === 'object' ? result.stopped : 'Could not add the task. Try again.' });
+      return;
+    }
+  } else {
+    const me = await users.findOne({ _id: viewer }, { projection: { name: 1 } });
+    const result = await addCard(filter, { _id: viewer, name: me?.name ?? 'Someone' }, taskCreateSchema.parse({ title }));
+    if ('error' in result) {
+      res.status(409).json({ error: result.error });
+      return;
+    }
+  }
+  res.status(201).json({ title });
 });
 
 // Fix your own message in the first minutes

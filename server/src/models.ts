@@ -74,6 +74,8 @@ export interface DiscordChannelLink {
   channelName: string;
   connectedAt: Date;
   problem?: string;
+  // The last day (UTC) the morning plan was posted
+  planDay?: string;
 }
 
 /** An idea on a hackathon's idea board */
@@ -408,6 +410,7 @@ export function toPublicUser(user: UserDoc) {
     emailVerified: Boolean(user.emailVerified),
     isDemo: Boolean(user.isDemo),
     isAdmin: isAdmin(user),
+    canChangeEmail: !user.isDemo && env.canSendMail,
     createdAt: user.createdAt.toISOString(),
     expiresAt: user.expiresAt?.toISOString() ?? null,
   };

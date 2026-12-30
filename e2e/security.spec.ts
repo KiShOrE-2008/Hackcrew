@@ -24,20 +24,43 @@ test('security holds sign-in and password, and a Google account can set a passwo
       { $set: { isDemo: false, emailVerified: true, googleId: `e2e-${user.id}`, email: `e2e-${user.id}@example.com` }, $unset: { expiresAt: '', passwordHash: '' } }
     );
 
+    // Every signed-in page asks for the password first
+    await page.goto('/tasks');
+    await expect(page).toHaveURL(/\/set-password\?next=%2Ftasks$/);
+    await noSideways(page);
+    await page.getByLabel('New password', { exact: true }).fill('e2e-first-password-1');
+    await page.getByLabel('Confirm password', { exact: true }).fill('e2e-first-password-2');
+    await page.getByRole('button', { name: 'Show new password' }).click();
+    await expect(page.getByLabel('New password', { exact: true })).toHaveAttribute('type', 'text');
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expect(page.getByRole('alert')).toContainText('do not match');
+    await page.getByLabel('Confirm password', { exact: true }).fill('e2e-first-password-1');
+    // The demo sign-in above is moments old, so the first password needs nothing else
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expect(page).toHaveURL(/\/tasks$/);
+    await page.goto('/profile?section=security');
+    await expect(page.getByLabel('Current password', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Confirm password', { exact: true })).toBeVisible();
     await page.goto('/profile?section=account');
     for (const name of ['Sign-in methods', 'Password', 'Devices']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Security' })).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByLabel('Current password')).toHaveCount(0);
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       await noSideways(page);
       await page.screenshot({ path: `test-results/screens/security-${width}.png`, fullPage: true });
     }
-    // The demo sign-in above is moments old, so the first password needs nothing else
-    await page.getByLabel('New password').fill('e2e-first-password-1');
-    await page.getByRole('button', { name: 'Set password' }).click();
-    await expect(page.getByLabel('Current password')).toBeVisible();
     expect((await users.findOne({ _id }))!.passwordHash).toBeTruthy();
+
+    await expect(page.getByRole('list', { name: 'Signed-in devices' }).getByText('This device')).toBeVisible();
+    await page.getByLabel('New email address').fill(`moved-${user.id}@example.com`);
+    await page.getByRole('textbox', { name: 'Password', exact: true }).fill('e2e-first-password-1');
+    await page.getByRole('button', { name: 'Change email' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Open the link' })).toBeVisible();
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await noSideways(page);
+      await page.screenshot({ path: `test-results/screens/security-set-${width}.png`, fullPage: true });
+    }
 
     await page.getByRole('button', { name: 'App and data' }).click();
     await expect(page.getByRole('heading', { name: 'Your data' })).toBeVisible();

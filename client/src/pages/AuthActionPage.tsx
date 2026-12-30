@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { CheckCircle2 } from 'lucide-react';
 import { AuthShell } from '@/components/AuthShell';
+import { PasswordField, PasswordStrength } from '@/components/PasswordFields';
 import { Spinner } from '@/components/Loading';
 import { api } from '@/lib/api';
 
@@ -80,6 +81,7 @@ function ResetPassword({ oobCode }: { oobCode: string }) {
   const navigate = useNavigate();
   const [account, setAccount] = useState<string | null>(null);
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -93,6 +95,10 @@ function ResetPassword({ oobCode }: { oobCode: string }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (password !== confirmPassword) {
+      setError('The two passwords do not match.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -112,9 +118,11 @@ function ResetPassword({ oobCode }: { oobCode: string }) {
       {error && (
         <p role="alert" className="mt-6 px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
           {error}{' '}
-          <Link to="/forgot-password" className="underline font-medium">
-            Ask for a new link
-          </Link>
+          {account === null && (
+            <Link to="/forgot-password" className="underline font-medium">
+              Ask for a new link
+            </Link>
+          )}
         </p>
       )}
       {account === null && !error && (
@@ -124,22 +132,9 @@ function ResetPassword({ oobCode }: { oobCode: string }) {
       )}
       {account !== null && (
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label htmlFor="firebase-reset-password" className="field-label">
-              New password
-            </label>
-            <input
-              id="firebase-reset-password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="field"
-            />
-            <p className="mt-1 text-xs text-ink-3">At least 8 characters.</p>
-          </div>
+          <PasswordField id="firebase-reset-password" label="New password" autoComplete="new-password" minLength={8} value={password} onChange={setPassword} />
+          <PasswordStrength value={password} />
+          <PasswordField id="firebase-reset-password-again" label="Confirm password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={setConfirmPassword} />
           <button type="submit" className="btn btn-primary w-full h-11" disabled={saving}>
             {saving ? 'Saving…' : 'Save new password'}
           </button>

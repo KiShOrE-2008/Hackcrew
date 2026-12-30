@@ -8,13 +8,18 @@ import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { collections } from '../db.js';
-import { createSession, deleteSession, signedInWithin } from '../session.js';
+import { env } from '../env.js';
+import { createSession, deleteSession, readSession, signedInWithin } from '../session.js';
+import { endSession } from '../sessions.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { toHackathonDocs, toPublicUser, type UserDoc } from '../models.js';
 import { safeTimeZone } from '../heatmap-svg.js';
 import { buildSampleHackathons, buildSampleProject } from '../sample-data.js';
 import { forgetGitHubConnection } from '../github-app.js';
-import { consumeAppLogin } from '../tokens.js';
+import { consumeAppLogin, issueToken } from '../tokens.js';
+import { newPasswordSchema } from '../passwords.js';
+import { sendMail } from '../mailer.js';
+import { emailChangedNotice, emailChangeEmail } from '../emails.js';
 import { insertUserWithUsername, isDuplicateUsername, isUsernameTaken, usernameSchema } from '../usernames.js';
 import {
   check,
@@ -25,7 +30,7 @@ import {
   tooMany,
 } from '../rate-limit.js';
 import { deleteFirebaseUser, firebaseEmailsReady, firebaseSaysVerified, useFirebaseEmails } from '../firebase.js';
-import { LOGIN_FAILS_ACCOUNT_IP, LOGIN_FAILS_ACCOUNT, LOGIN_FAILS_IP, PASSWORD_CHANGE_FAILS, SIGNUPS_IP, LINK_TRIES_IP, DEMOS_IP } from './auth-limits.js';
+import { LOGIN_FAILS_ACCOUNT_IP, LOGIN_FAILS_ACCOUNT, LOGIN_FAILS_IP, PASSWORD_CHANGE_FAILS, SIGNUPS_IP, LINK_TRIES_IP, DEMOS_IP, EMAILS_ADDRESS } from './auth-limits.js';
 import { deleteDataOf, deleteTracesOf } from '../cleanup.js';
 import { emailLinksRouter, sendVerification } from './auth-email.js';
 import { oauthRouter } from './auth-oauth.js';
@@ -41,7 +46,7 @@ function signInProviders(user: UserDoc) {
 const signupSchema = z.object({
   name: z.string().trim().min(1, 'Enter your name').max(100),
   email: z.email('Enter a valid email address').trim().toLowerCase(),
-  password: z.string().min(8, 'Use at least 8 characters for your password').max(200),
+  password: newPasswordSchema('Use at least 8 characters for your password'),
   // Optional: one is made from the name when it is left out
   username: usernameSchema.optional(),
 });
@@ -172,7 +177,9 @@ authRouter.post('/demo', limitByIp(DEMOS_IP, 'Too many demo sessions from this n
   res.status(201).json({ user: toPublicUser(user) });
 });
 
-authRouter.post('/logout', (_req, res) => {
+authRouter.post('/logout', async (req, res) => {
+  // Ended on the server too, so a copy of the cookie stops working
+  await endSession((await readSession(req))?.sid);
   deleteSession(res);
   res.json({ ok: true });
 });
@@ -227,7 +234,7 @@ const profileSchema = z
 const passwordChangeSchema = z.object({
   // Left out by an account that has no password yet
   currentPassword: z.string().max(200).optional(),
-  newPassword: z.string().min(8, 'Use at least 8 characters for your new password').max(200),
+  newPassword: newPasswordSchema('Use at least 8 characters for your new password'),
 });
 
 const deleteAccountSchema = z.object({
@@ -317,6 +324,95 @@ authRouter.post('/password', requireUser('Not signed in'), async (req, res) => {
   );
   await createSession(res, updated!);
   res.json({ user: toPublicUser(updated!) });
+});
+
+const emailChangeSchema = z.object({
+  newEmail: z.email('Enter a valid email address').trim().toLowerCase(),
+  password: z.string().max(200).optional(),
+});
+
+// Ask to move the account to another address. Nothing changes until the link sent there is confirmed
+authRouter.post('/email', requireUser('Not signed in'), async (req, res) => {
+  const parsed = emailChangeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0].message });
+    return;
+  }
+  const { users } = await collections();
+  const user = await users.findOne({ _id: currentUserId(res) });
+  if (!user) {
+    res.status(401).json({ error: 'Not signed in' });
+    return;
+  }
+  if (user.isDemo || !env.canSendMail) {
+    res.status(403).json({ error: 'Changing the email address is not available here.' });
+    return;
+  }
+  const userKey = user._id.toHexString();
+  if (user.passwordHash) {
+    const attempts = await check(PASSWORD_CHANGE_FAILS, userKey);
+    if (!attempts.allowed) {
+      tooMany(res, attempts.retryAfter, 'Too many wrong passwords');
+      return;
+    }
+    if (!(await bcrypt.compare(parsed.data.password ?? '', user.passwordHash))) {
+      await hit(PASSWORD_CHANGE_FAILS, userKey);
+      res.status(400).json({ error: 'Your password is incorrect.' });
+      return;
+    }
+  } else if (!(await signedInWithin(req, FIRST_PASSWORD_WINDOW_MS))) {
+    res.status(403).json({ error: `For your safety, sign out, sign in with ${signInProviders(user)} again, and retry within 15 minutes.` });
+    return;
+  }
+  const { newEmail } = parsed.data;
+  if (newEmail === user.email) {
+    res.status(400).json({ error: 'That is already your email address.' });
+    return;
+  }
+  if (await users.findOne({ email: newEmail }, { projection: { _id: 1 } })) {
+    res.status(409).json({ error: 'Another account already uses that address.' });
+    return;
+  }
+  if (!(await hit(EMAILS_ADDRESS, newEmail)).allowed) {
+    res.status(429).json({ error: 'A link was sent recently. Check that inbox or try again in an hour.' });
+    return;
+  }
+  const token = await issueToken(user._id, 'change_email', 60 * 60 * 1000, { newEmail });
+  if (!(await sendMail(emailChangeEmail(newEmail, user.name, token)))) {
+    res.status(502).json({ error: 'The email could not be sent. Try again later.' });
+    return;
+  }
+  if (user.emailVerified) await sendMail(emailChangedNotice(user.email, user.name, newEmail));
+  res.json({ ok: true });
+});
+
+// The devices signed in right now
+authRouter.get('/sessions', requireUser('Not signed in'), async (req, res) => {
+  const { users, sessions } = await collections();
+  const userId = currentUserId(res);
+  const user = await users.findOne({ _id: userId }, { projection: { sessionVersion: 1 } });
+  const current = (await readSession(req))?.sid;
+  const list = await sessions
+    .find({ userId, version: user?.sessionVersion ?? 0, expiresAt: { $gt: new Date() } })
+    .sort({ lastSeenAt: -1 })
+    .limit(50)
+    .toArray();
+  res.json({
+    sessions: list.map((s) => ({
+      id: s._id.toHexString(),
+      device: s.device,
+      createdAt: s.createdAt.toISOString(),
+      lastSeenAt: s.lastSeenAt.toISOString(),
+      current: s._id.toHexString() === current,
+    })),
+  });
+});
+
+authRouter.delete('/sessions/:id', requireUser('Not signed in'), async (req, res) => {
+  const id = String(req.params.id);
+  const { sessions } = await collections();
+  if (ObjectId.isValid(id)) await sessions.deleteOne({ _id: new ObjectId(id), userId: currentUserId(res) });
+  res.json({ ok: true });
 });
 
 // Sign out every device, including this one

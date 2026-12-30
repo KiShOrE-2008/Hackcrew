@@ -11,6 +11,9 @@ import { SubmissionChecklist } from '@/components/hackathon/SubmissionChecklist'
 import { countdownTarget, problemStatementOf, submissionReadiness } from '@/lib/hackathon';
 import { ResultPanel } from '@/components/hackathon/ResultPanel';
 import { RetroPanel } from '@/components/hackathon/RetroPanel';
+import { JudgingPanel } from '@/components/hackathon/JudgingPanel';
+import { CopyTeam } from '@/components/hackathon/CopyTeam';
+import { DeadlineAlert } from '@/components/DeadlineAlert';
 import { PitchCountdown } from '@/components/hackathon/PitchCountdown';
 import { DetailsPanel } from '@/components/hackathon/DetailsPanel';
 import { TeamPanel } from '@/components/hackathon/TeamPanel';
@@ -448,6 +451,7 @@ export default function HackathonDetailPage() {
 
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] items-start">
           <div className="space-y-6 min-w-0">
+            <DeadlineAlert hackathons={[hackathon]} />
             {/* Before kickoff, and while ideas are still being picked */}
             {(hackathon.status === 'not_started' || ((hackathon.ideas ?? []).length > 0 && !(hackathon.ideas ?? []).some((i) => i.chosen))) && (
               <IdeaBoard hackathon={hackathon} isOwner={isOwner} onChange={setHackathon} onToast={addToast} />
@@ -512,8 +516,16 @@ export default function HackathonDetailPage() {
                 onAddTask={handleAddTask}
                 onUpdateTask={handleUpdateTask}
                 onDeleteTask={handleDeleteTask}
+                onStuck={(taskId, stuck) =>
+                  void api
+                    .setStuck(hackathon.id, taskId, stuck)
+                    .then(setHackathon)
+                    .catch((err) => addToast('Could not save', errorMessage(err), 'alert'))
+                }
               />
             </section>
+
+            <JudgingPanel hackathon={hackathon} onChange={(judging) => setHackathon((h) => (h ? { ...h, judging } : h))} onToast={addToast} />
 
             {!finished && <FreeTimePanel hackathon={hackathon} onToast={addToast} />}
 
@@ -562,6 +574,7 @@ export default function HackathonDetailPage() {
               onInviteByUsername={handleInviteByUsername}
               onRemove={handleRemove}
             />
+            {isOwner && canEmail && <CopyTeam hackathonId={hackathon.id} onCopied={setHackathon} />}
             <DiscordPanel kind="hackathon" id={hackathon.id} canConnect={isOwner && canEmail} />
             <MoneyPanel
               hackathon={hackathon}

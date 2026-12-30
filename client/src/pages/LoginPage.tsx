@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api, safeNextPath } from '@/lib/api';
 import { isNativeApp } from '@/lib/pwa';
 import { cleanUsernameInput, suggestUsername } from '@/lib/utils';
-import { Eye, EyeOff } from 'lucide-react';
+import { PasswordField, PasswordStrength } from '@/components/PasswordFields';
 import { useStartDemo } from '@/components/DemoProgress';
 import { Wordmark } from '@/components/Navbar';
 import { GitHubLogo, GoogleLogo } from '@/components/ProviderLogos';
@@ -54,7 +54,7 @@ export default function LoginPage() {
   const username = usernameEdit ?? suggestUsername(name);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   // Errors from the Google or GitHub redirect arrive as ?error=...
   const [errorMsg, setErrorMsg] = useState<string | null>(() => {
@@ -66,6 +66,10 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSignup && password !== confirmPassword) {
+      setErrorMsg('The two passwords do not match.');
+      return;
+    }
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -184,40 +188,27 @@ export default function LoginPage() {
                 />
               </div>
 
-              <div>
-                <div className="flex justify-between items-baseline">
-                  <label className="field-label" htmlFor="password">
-                    Password
-                  </label>
-                  {isSignup ? (
-                    <span className="text-xs text-ink-3">At least 8 characters</span>
-                  ) : (
+              <PasswordField
+                id="password"
+                label="Password"
+                autoComplete={isSignup ? 'new-password' : 'current-password'}
+                minLength={isSignup ? 8 : undefined}
+                value={password}
+                onChange={setPassword}
+                aside={
+                  !isSignup && (
                     <Link to="/forgot-password" className="text-sm text-accent hover:underline">
                       Forgot password?
                     </Link>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    autoComplete={isSignup ? 'new-password' : 'current-password'}
-                    minLength={isSignup ? 8 : undefined}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="field pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 px-3 text-ink-3 hover:text-ink cursor-pointer rounded-r-lg"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
+                  )
+                }
+              />
+              {isSignup && (
+                <>
+                  <PasswordStrength value={password} />
+                  <PasswordField id="confirm-password" label="Confirm password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={setConfirmPassword} />
+                </>
+              )}
 
               <button type="submit" disabled={loading} className="btn btn-primary w-full h-11">
                 {loading ? (isSignup ? 'Creating account…' : 'Signing in…') : isSignup ? 'Create account' : 'Sign in'}

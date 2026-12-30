@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { ObjectId } from 'mongodb';
 import { collections } from './db.js';
 import { readSession } from './session.js';
+import { touchSession } from './sessions.js';
 
 /**
  * Rejects the request with 401 unless it carries a valid session for an existing account whose
@@ -28,6 +29,7 @@ export async function sessionUserId(req: Request): Promise<ObjectId | null> {
   const { users } = await collections();
   const user = await users.findOne({ _id: userId }, { projection: { sessionVersion: 1 } });
   if (!user || (user.sessionVersion ?? 0) !== session.version) return null;
+  if (session.sid && !(await touchSession(session.sid, userId))) return null;
   return userId;
 }
 

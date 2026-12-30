@@ -9,7 +9,8 @@ import { currentUserId, requireUser } from '../auth-middleware.js';
 import { toPublicUser, type UserDoc } from '../models.js';
 import { sendMail } from '../mailer.js';
 import { passwordResetEmail, verificationEmail } from '../emails.js';
-import { consumeToken, issueToken } from '../tokens.js';
+import { consumeToken, issueToken, takeToken } from '../tokens.js';
+import { newPasswordSchema } from '../passwords.js';
 import { hit, limitByIp } from '../rate-limit.js';
 import {
   applyFirebaseVerification,
@@ -49,7 +50,7 @@ export async function sendVerification(user: UserDoc) {
 const tokenSchema = z.object({ token: z.string().min(10).max(200) });
 const resetSchema = z.object({
   token: z.string().min(10).max(200),
-  newPassword: z.string().min(8, 'Use at least 8 characters for your new password').max(200),
+  newPassword: newPasswordSchema('Use at least 8 characters for your new password'),
 });
 const forgotSchema = z.object({ email: z.email('Enter a valid email address').trim().toLowerCase() });
 
@@ -72,6 +73,22 @@ emailLinksRouter.post('/resend-verification', requireUser('Not signed in'), asyn
 emailLinksRouter.post('/verify-email', limitByIp(LINK_TRIES_IP), async (req, res) => {
   const parsed = tokenSchema.safeParse(req.body);
   const userId = parsed.success ? await consumeToken(parsed.data.token, 'verify_email') : null;
+  // The same page confirms a move to a new address
+  const change = parsed.success && !userId ? await takeToken(parsed.data.token, 'change_email') : null;
+  if (change?.newEmail) {
+    const { users, tokens } = await collections();
+    try {
+      await users.updateOne({ _id: change.userId }, { $set: { email: change.newEmail, emailVerified: true } });
+    } catch (err) {
+      if ((err as { code?: number }).code !== 11000) throw err;
+      res.status(409).json({ error: 'Another account took that address in the meantime.' });
+      return;
+    }
+    // Links sent to the old address stop working
+    await tokens.deleteMany({ userId: change.userId, purpose: { $in: ['verify_email', 'reset_password'] } });
+    res.json({ ok: true });
+    return;
+  }
   if (!userId) {
     res.status(400).json({ error: 'This link is invalid, already used or expired. Sign in and use "Send the link again" at the top of the page.' });
     return;
@@ -112,7 +129,7 @@ const firebaseActionSchema = z.discriminatedUnion('mode', [
   z.object({
     mode: z.literal('resetPassword'),
     oobCode: z.string().min(10).max(500),
-    newPassword: z.string().min(8, 'Use at least 8 characters for your new password').max(200),
+    newPassword: newPasswordSchema('Use at least 8 characters for your new password'),
   }),
 ]);
 

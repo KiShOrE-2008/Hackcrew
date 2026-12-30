@@ -1,6 +1,7 @@
 import { MongoClient, MongoNetworkError, MongoServerSelectionError, Db } from 'mongodb';
 import type { CertificateDoc, ChatMessageDoc, ChatReadDoc, CommentDoc, EventDoc, FileDoc, FriendshipDoc, HackathonDoc, InviteDoc, PreviewCardDoc, ProjectDoc, UserDoc } from './models.js';
 import type { TokenDoc } from './tokens.js';
+import type { SessionDoc } from './sessions.js';
 import type { RateLimitDoc } from './rate-limit.js';
 import type { PushDeviceDoc } from './push.js';
 import { env } from './env.js';
@@ -40,6 +41,8 @@ async function ensureIndexes(db: Db) {
     db.collection<CertificateDoc>('certificates').createIndex({ userId: 1, hackathonId: 1 }),
     db.collection<CertificateDoc>('certificates').createIndex({ hackathonId: 1 }),
     db.collection<CertificateDoc>('certificates').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    db.collection<SessionDoc>('sessions').createIndex({ userId: 1 }),
+    db.collection<SessionDoc>('sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection<TokenDoc>('tokens').createIndex({ tokenHash: 1 }, { unique: true }),
     db.collection<TokenDoc>('tokens').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection<InviteDoc>('invites').createIndex({ tokenHash: 1 }, { unique: true }),
@@ -107,6 +110,7 @@ export async function collections() {
     users: db.collection<UserDoc>('users'),
     hackathons: db.collection<HackathonDoc>('hackathons'),
     tokens: db.collection<TokenDoc>('tokens'),
+    sessions: db.collection<SessionDoc>('sessions'),
     invites: db.collection<InviteDoc>('invites'),
     friendships: db.collection<FriendshipDoc>('friendships'),
     projects: db.collection<ProjectDoc>('projects'),

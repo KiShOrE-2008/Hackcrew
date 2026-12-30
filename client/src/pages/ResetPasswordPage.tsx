@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { AuthShell } from '@/components/AuthShell';
+import { PasswordField, PasswordStrength } from '@/components/PasswordFields';
 import { api } from '@/lib/api';
 
 export default function ResetPasswordPage() {
@@ -8,11 +9,16 @@ export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') ?? '';
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(token ? null : 'This link is missing its code. Open it again from the email.');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (password !== confirmPassword) {
+      setError('The two passwords do not match.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -30,7 +36,7 @@ export default function ResetPasswordPage() {
       {error && (
         <p role="alert" className="mt-6 px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
           {error}{' '}
-          {token && (
+          {token && !error.includes('match') && (
             <Link to="/forgot-password" className="underline font-medium">
               Ask for a new link
             </Link>
@@ -39,22 +45,9 @@ export default function ResetPasswordPage() {
       )}
       {token && (
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label htmlFor="reset-password" className="field-label">
-              New password
-            </label>
-            <input
-              id="reset-password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="field"
-            />
-            <p className="mt-1 text-xs text-ink-3">At least 8 characters.</p>
-          </div>
+          <PasswordField id="reset-password" label="New password" autoComplete="new-password" minLength={8} value={password} onChange={setPassword} />
+          <PasswordStrength value={password} />
+          <PasswordField id="reset-password-again" label="Confirm password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={setConfirmPassword} />
           <button type="submit" className="btn btn-primary w-full h-11" disabled={saving}>
             {saving ? 'Saving…' : 'Save new password'}
           </button>

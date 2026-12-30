@@ -3,7 +3,7 @@ import { api } from '@/lib/api';
 import { CommentThread } from './CommentThread';
 import { Attachments } from './Attachments';
 import { TaskView, OperativeView } from '@/lib/types';
-import { Check, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, LifeBuoy, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import { getInitials, toDateTimeLocal } from '@/lib/utils';
 
 export interface TaskDraft {
@@ -20,6 +20,7 @@ interface TaskChecklistProps {
   onAddTask: (draft: TaskDraft) => void;
   onUpdateTask: (taskId: string, changes: Pick<TaskDraft, 'assigneeId' | 'dueDate'>) => void;
   onDeleteTask: (taskId: string) => void;
+  onStuck: (taskId: string, stuck: boolean) => void;
   // The hackathon, for comments on its tasks; a task whose comments start open (from a notification)
   hackathonId?: string;
   openCommentsFor?: string | null;
@@ -83,6 +84,7 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
   onAddTask,
   onUpdateTask,
   onDeleteTask,
+  onStuck,
   hackathonId,
   openCommentsFor = null,
 }) => {
@@ -175,6 +177,7 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
                       <span className={`block text-sm ${task.completed ? 'line-through text-ink-3' : 'text-ink'}`}>
                         {task.title}
                       </span>
+                      {task.stuck && !task.completed && <span className="block text-xs font-medium text-danger">{task.stuck.by} is stuck on this</span>}
                       {/* On phones the due date sits under the title to leave room for it */}
                       <span className="sm:hidden block mt-1">
                         <DueChip task={task} now={now} />
@@ -205,6 +208,17 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
                     >
                       <MessageSquare className="w-4 h-4" />
                       {counts[task.id] ? <span className="tabular-nums">{counts[task.id]}</span> : null}
+                    </button>
+                  )}
+                  {!task.completed && (
+                    <button
+                      onClick={() => onStuck(task.id, !task.stuck)}
+                      className={`icon-btn w-8 h-8 ${task.stuck ? 'text-danger' : 'sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
+                      aria-label={`I'm stuck: ${task.title}`}
+                      aria-pressed={Boolean(task.stuck)}
+                      title={task.stuck ? 'No longer stuck' : "I'm stuck: tell the team"}
+                    >
+                      <LifeBuoy className="w-4 h-4" />
                     </button>
                   )}
                   <button

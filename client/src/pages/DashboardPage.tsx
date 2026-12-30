@@ -4,6 +4,7 @@ import { Navbar } from '@/components/Navbar';
 import { JoinWithCode } from '@/components/JoinWithCode';
 import { GettingStarted } from '@/components/GettingStarted';
 import { DeadlineTimeline } from '@/components/DeadlineTimeline';
+import { DeadlineAlert } from '@/components/DeadlineAlert';
 import { HackathonRow } from '@/components/HackathonRow';
 import { HackathonFormModal } from '@/components/HackathonFormModal';
 import { ToastContainer } from '@/components/ToastContainer';
@@ -224,6 +225,8 @@ export default function DashboardPage() {
         )}
 
         {loaded && <GettingStarted hackathons={hackathons} onAddHackathon={() => setIsNewModalOpen(true)} />}
+
+        <DeadlineAlert hackathons={hackathons} link />
 
         <DeadlineTimeline hackathons={hackathons} />
 

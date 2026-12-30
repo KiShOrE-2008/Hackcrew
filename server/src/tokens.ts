@@ -5,7 +5,8 @@ import { collections } from './db.js';
 // telegram_link: connects a Telegram chat to an account (telegram-bot.ts)
 // app_login: the one-time code that hands a Google or GitHub sign-in from the phone's browser back to the Android app
 // discord_link and discord_channel: the codes for the Discord bot's /link and /connect commands (discord-bot.ts)
-export type TokenPurpose = 'verify_email' | 'reset_password' | 'app_login' | 'telegram_link' | 'discord_link' | 'discord_channel';
+// change_email: confirms a new address before the account moves to it
+export type TokenPurpose = 'change_email' | 'verify_email' | 'reset_password' | 'app_login' | 'telegram_link' | 'discord_link' | 'discord_channel';
 
 export interface TokenDoc {
   _id: ObjectId;
@@ -15,6 +16,8 @@ export interface TokenDoc {
   tokenHash: string;
   // app_login only: hash of the secret the app keeps, so an intercepted code is useless on its own (PKCE)
   challenge?: string;
+  // change_email only: the address the account moves to
+  newEmail?: string;
   // discord_channel only: the hackathon or project whose updates the channel will get
   hackathonId?: ObjectId;
   projectId?: ObjectId;
@@ -31,7 +34,7 @@ export function newRawToken() {
 }
 
 /** Creates a single-use token, replacing any earlier one for the same purpose */
-export async function issueToken(userId: ObjectId, purpose: TokenPurpose, ttlMs: number, extra: Pick<TokenDoc, 'challenge' | 'hackathonId' | 'projectId'> = {}) {
+export async function issueToken(userId: ObjectId, purpose: TokenPurpose, ttlMs: number, extra: Pick<TokenDoc, 'challenge' | 'newEmail' | 'hackathonId' | 'projectId'> = {}) {
   const { tokens } = await collections();
   const raw = newRawToken();
   await tokens.deleteMany({ userId, purpose });
@@ -41,6 +44,7 @@ export async function issueToken(userId: ObjectId, purpose: TokenPurpose, ttlMs:
     purpose,
     tokenHash: hashToken(raw),
     ...(extra.challenge ? { challenge: extra.challenge } : {}),
+    ...(extra.newEmail ? { newEmail: extra.newEmail } : {}),
     ...(extra.hackathonId ? { hackathonId: extra.hackathonId } : {}),
     ...(extra.projectId ? { projectId: extra.projectId } : {}),
     expiresAt: new Date(Date.now() + ttlMs),

@@ -1,0 +1,18 @@
+# Checks for due reminders every 15 minutes, for the 6, 3 and 1 hour deadline alerts (Vercel's free cron is daily).
+# Needs the repository secret CRON_SECRET, the same value as in Vercel. Set the variable APP_URL for another site.
+name: Deadline reminders
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://hack-crew.vercel.app' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET is not set; nothing to do."; exit 0; fi
+          curl --fail --silent --show-error --max-time 60 -X POST -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/reminders"

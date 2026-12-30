@@ -90,3 +90,29 @@ export function teamUpdateEmail(to: string[], senderName: string, h: HackathonDo
     button: { label: 'Open the hackathon', url: hackathonUrl(h) },
   };
 }
+
+export function emailChangeEmail(to: string, name: string, token: string): Mail {
+  return {
+    to: [to],
+    subject: 'Confirm your new email for Hackcrew',
+    paragraphs: [
+      `Hi ${name},`,
+      'Someone asked to move a Hackcrew account to this address. Open the link and confirm to finish. It works for 1 hour.',
+      "If it wasn't you, ignore this email and nothing changes.",
+    ],
+    button: { label: 'Confirm this address', url: `${env.appUrl}/verify-email?change=1&token=${encodeURIComponent(token)}` },
+  };
+}
+
+export function emailChangedNotice(to: string, name: string, newEmail: string): Mail {
+  return {
+    to: [to],
+    subject: 'Your Hackcrew email is being changed',
+    paragraphs: [
+      `Hi ${name},`,
+      `A change of your account's address to ${newEmail} was requested. It happens only when that address confirms it.`,
+      "If it wasn't you, sign in, change your password and sign out of all devices.",
+    ],
+    button: { label: 'Open security settings', url: `${env.appUrl}/profile?section=security` },
+  };
+}
