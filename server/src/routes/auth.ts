@@ -8,7 +8,7 @@ import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { collections } from '../db.js';
-import { createSession, deleteSession } from '../session.js';
+import { createSession, deleteSession, signedInWithin } from '../session.js';
 import { currentUserId, requireUser } from '../auth-middleware.js';
 import { toHackathonDocs, toPublicUser, type UserDoc } from '../models.js';
 import { safeTimeZone } from '../heatmap-svg.js';
@@ -225,7 +225,8 @@ const profileSchema = z
   .refine((v) => v.name !== undefined || v.username !== undefined, 'Send a name or a username');
 
 const passwordChangeSchema = z.object({
-  currentPassword: z.string().min(1, 'Enter your current password').max(200),
+  // Left out by an account that has no password yet
+  currentPassword: z.string().max(200).optional(),
   newPassword: z.string().min(8, 'Use at least 8 characters for your new password').max(200),
 });
 
@@ -267,7 +268,10 @@ authRouter.patch('/me', requireUser('Not signed in'), async (req, res) => {
   res.json({ user: toPublicUser(user) });
 });
 
-// Change the password; every other device is signed out, this one stays signed in
+// Setting a first password asks for no other proof than a sign-in this recent
+const FIRST_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
+
+// Change the password, or set the first one; every other device is signed out, this one stays signed in
 authRouter.post('/password', requireUser('Not signed in'), async (req, res) => {
   const parsed = passwordChangeSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -281,20 +285,29 @@ authRouter.post('/password', requireUser('Not signed in'), async (req, res) => {
     res.status(401).json({ error: 'Not signed in' });
     return;
   }
-  if (!user.passwordHash) {
-    res.status(400).json({ error: `This account signs in with ${signInProviders(user)}, so it has no password to change.` });
-    return;
-  }
-  const userKey = user._id.toHexString();
-  const attempts = await check(PASSWORD_CHANGE_FAILS, userKey);
-  if (!attempts.allowed) {
-    tooMany(res, attempts.retryAfter, 'Too many wrong passwords');
-    return;
-  }
-  if (!(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
-    await hit(PASSWORD_CHANGE_FAILS, userKey);
-    res.status(400).json({ error: 'Your current password is incorrect.' });
-    return;
+  if (user.passwordHash) {
+    const userKey = user._id.toHexString();
+    const attempts = await check(PASSWORD_CHANGE_FAILS, userKey);
+    if (!attempts.allowed) {
+      tooMany(res, attempts.retryAfter, 'Too many wrong passwords');
+      return;
+    }
+    const current = parsed.data.currentPassword;
+    if (!current || !(await bcrypt.compare(current, user.passwordHash))) {
+      await hit(PASSWORD_CHANGE_FAILS, userKey);
+      res.status(400).json({ error: current ? 'Your current password is incorrect.' : 'Enter your current password.' });
+      return;
+    }
+  } else {
+    // A password signs in by email, so the address must be proven first
+    if (user.isDemo || !user.emailVerified) {
+      res.status(403).json({ error: 'Confirm your email address before setting a password.' });
+      return;
+    }
+    if (!(await signedInWithin(req, FIRST_PASSWORD_WINDOW_MS))) {
+      res.status(403).json({ error: `For your safety, sign out, sign in with ${signInProviders(user)} again, and set the password within 15 minutes.` });
+      return;
+    }
   }
 
   const updated = await users.findOneAndUpdate(

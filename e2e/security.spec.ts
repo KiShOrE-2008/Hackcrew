@@ -1,5 +1,5 @@
 /*
- * The Security section of the profile: sign-in methods, the password (changing it, or setting a first one by email),
+ * The Security section of the profile: sign-in methods, the password (changing it, or setting a first one),
  * signing out, and that links to the old "account" section still land here.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -7,7 +7,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 
 const noSideways = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
-test('security holds sign-in and password, and a Google account can ask for a password link', async ({ page }) => {
+test('security holds sign-in and password, and a Google account can set a password', async ({ page }) => {
   expect((await page.request.post('/api/auth/demo')).status()).toBe(201);
   const { user } = await (await page.request.get('/api/auth/me')).json();
   await page.goto('/profile?section=security');
@@ -33,9 +33,11 @@ test('security holds sign-in and password, and a Google account can ask for a pa
       await noSideways(page);
       await page.screenshot({ path: `test-results/screens/security-${width}.png`, fullPage: true });
     }
-    await page.getByRole('button', { name: 'Email me a link to set a password' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Check your inbox' })).toBeVisible();
-    expect(await client.db(process.env.E2E_MONGODB_DB).collection('tokens').countDocuments({ userId: _id, purpose: 'reset_password' })).toBe(1);
+    // The demo sign-in above is moments old, so the first password needs nothing else
+    await page.getByLabel('New password').fill('e2e-first-password-1');
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expect(page.getByLabel('Current password')).toBeVisible();
+    expect((await users.findOne({ _id }))!.passwordHash).toBeTruthy();
 
     await page.getByRole('button', { name: 'App and data' }).click();
     await expect(page.getByRole('heading', { name: 'Your data' })).toBeVisible();

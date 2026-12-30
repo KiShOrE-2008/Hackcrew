@@ -324,7 +324,7 @@ export const api = {
     request<{ user: CurrentUser }>('/api/auth/me', { method: 'PATCH', body: JSON.stringify(changes) }).then(
       (r) => r.user
     ),
-  changePassword: (currentPassword: string, newPassword: string) =>
+  changePassword: (currentPassword: string | undefined, newPassword: string) =>
     request<{ user: CurrentUser }>('/api/auth/password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),

@@ -10,6 +10,8 @@ export interface SessionPayload {
   // Must match the user's sessionVersion; bumping that number signs out every existing session
   version: number;
   expiresAt: string;
+  // When the sign-in happened, in seconds; set by the token itself
+  iat?: number;
 }
 
 function getKey() {
@@ -37,6 +39,7 @@ export async function decrypt(token: string | undefined): Promise<SessionPayload
       userId: payload.userId,
       version: typeof payload.version === 'number' ? payload.version : 0,
       expiresAt: String(payload.expiresAt),
+      iat: payload.iat,
     };
   } catch {
     return null;
@@ -66,6 +69,12 @@ export async function createSession(
 
 export function deleteSession(res: Response) {
   res.clearCookie(SESSION_COOKIE, cookieOptions);
+}
+
+/** Whether this session was started in the last few minutes, for changes a left-open browser should not make */
+export async function signedInWithin(req: Request, ms: number) {
+  const session = await readSession(req);
+  return session?.iat !== undefined && Date.now() - session.iat * 1000 <= ms;
 }
 
 export function readSession(req: Request) {

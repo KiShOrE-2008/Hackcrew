@@ -31,7 +31,7 @@ Keep every hackathon you have registered for in one place. Hackcrew puts all you
 - **Friends**: add friends by username (they accept or decline), then invite them to any of your teams or projects with one click. You can also invite anyone by typing their username in a Team or People panel: friends get the invitation straight away, anyone else gets a friend request first and the invitation once they accept. Their email is never shown to the team.
 - **Profile links**: GitHub, LinkedIn, LeetCode, Unstop, Devpost, HackerRank, CodeChef, Codeforces, Kaggle, X and a personal website, shown on your public profile.
 - **Accounts**: email and password, Google, or GitHub. New accounts confirm their email address; forgotten passwords can be reset by email. Each user only sees hackathons they own or were invited to.
-- **Profile page** (click your initials in the header): change your name or password, connect or disconnect Google and GitHub, sign out of all devices, or permanently delete your account and its hackathons.
+- **Profile page** (click your initials in the header): change your name, set or change your password, connect or disconnect Google and GitHub, sign out of all devices, or permanently delete your account and its hackathons.
 - **Demo login**: one click opens a private, sample-filled account that deletes itself after 24 hours (see [Demo login](#demo-login)).
 - **Import**: hackathons saved in the browser by older versions of the app can be imported into an account.
 - **Rate limits**: repeated wrong passwords, mass sign-ups, email floods and scripts hammering the API are slowed down, with a message saying how long to wait. See [Rate limits](#rate-limits).

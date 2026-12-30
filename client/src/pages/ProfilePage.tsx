@@ -206,8 +206,6 @@ export default function ProfilePage() {
   const [newPassword, setNewPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [savingPassword, setSavingPassword] = useState(false);
-  const [sendingLink, setSendingLink] = useState(false);
-  const [linkSent, setLinkSent] = useState(false);
 
   const [confirmText, setConfirmText] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
@@ -231,21 +229,6 @@ export default function ProfilePage() {
     if (searchParams.has('google') || searchParams.has('github') || searchParams.has('error'))
       setSearchParams({ section: 'security' }, { replace: true });
   }, [searchParams, setSearchParams]);
-
-  // No current password to check, so the password is set from a link only the owner of the inbox gets
-  const handleSendPasswordLink = async () => {
-    if (!user) return;
-    setSendingLink(true);
-    setPasswordError(null);
-    try {
-      await api.forgotPassword(user.email);
-      setLinkSent(true);
-    } catch (err) {
-      setPasswordError(errorMessage(err));
-    } finally {
-      setSendingLink(false);
-    }
-  };
 
   const handleDisconnect = async (provider: Provider) => {
     if (!user) return;
@@ -304,10 +287,12 @@ export default function ProfilePage() {
     setPasswordError(null);
     setSavingPassword(true);
     try {
-      await api.changePassword(currentPassword, newPassword);
+      const first = !user?.hasPassword;
+      await api.changePassword(first ? undefined : currentPassword, newPassword);
       setCurrentPassword('');
       setNewPassword('');
-      addToast('Password changed', 'Other devices have been signed out. This one stays signed in.');
+      if (first) setUser(await api.me());
+      addToast(first ? 'Password set' : 'Password changed', 'Other devices have been signed out. This one stays signed in.');
     } catch (err) {
       setPasswordError(errorMessage(err));
     } finally {
@@ -598,28 +583,34 @@ export default function ProfilePage() {
                     <h2 id="password-heading" className="font-display text-lg font-semibold">
                       Password
                     </h2>
-                    {user.hasPassword ? (
-                      <form onSubmit={handleChangePassword} className="mt-3 space-y-3">
+                    <form onSubmit={handleChangePassword} className="mt-3 space-y-3">
+                        {!user.hasPassword && (
+                          <p className="text-sm text-ink-2 max-w-prose">
+                            You have no password yet. Set one to also sign in with your email or username.
+                          </p>
+                        )}
                         {passwordError && (
                           <p role="alert" className="px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
                             {passwordError}
                           </p>
                         )}
                         <div className="grid gap-3 sm:grid-cols-2">
-                          <div>
-                            <label htmlFor="current-password" className="field-label">
-                              Current password
-                            </label>
-                            <input
-                              id="current-password"
-                              type="password"
-                              required
-                              autoComplete="current-password"
-                              value={currentPassword}
-                              onChange={(e) => setCurrentPassword(e.target.value)}
-                              className="field"
-                            />
-                          </div>
+                          {user.hasPassword && (
+                            <div>
+                              <label htmlFor="current-password" className="field-label">
+                                Current password
+                              </label>
+                              <input
+                                id="current-password"
+                                type="password"
+                                required
+                                autoComplete="current-password"
+                                value={currentPassword}
+                                onChange={(e) => setCurrentPassword(e.target.value)}
+                                className="field"
+                              />
+                            </div>
+                          )}
                           <div>
                             <label htmlFor="new-password" className="field-label">
                               New password
@@ -639,32 +630,9 @@ export default function ProfilePage() {
                         <p className="text-xs text-ink-3">At least 8 characters. Other devices will be signed out.</p>
                         <button type="submit" className="btn btn-secondary" disabled={savingPassword}>
                           <KeyRound className="w-4 h-4" />
-                          {savingPassword ? 'Changing…' : 'Change password'}
+                          {savingPassword ? 'Saving…' : user.hasPassword ? 'Change password' : 'Set password'}
                         </button>
                       </form>
-                    ) : (
-                      <>
-                        <p className="mt-2 text-sm text-ink-2 max-w-prose">
-                          You have no password yet. We can email a link to <span className="break-all">{user.email}</span> to set one,
-                          so you can also sign in with your email or username.
-                        </p>
-                        {passwordError && (
-                          <p role="alert" className="mt-3 px-4 py-3 rounded-lg bg-danger-soft text-danger text-sm">
-                            {passwordError}
-                          </p>
-                        )}
-                        {linkSent ? (
-                          <p role="status" className="mt-3 px-4 py-3 rounded-lg bg-ok-soft text-ok text-sm">
-                            Check your inbox and spam folder for the link. Setting the password signs out your other devices.
-                          </p>
-                        ) : (
-                          <button onClick={handleSendPasswordLink} disabled={sendingLink} className="btn btn-secondary mt-4 max-w-full whitespace-normal">
-                            <KeyRound className="w-4 h-4" />
-                            {sendingLink ? 'Sending…' : 'Email me a link to set a password'}
-                          </button>
-                        )}
-                      </>
-                    )}
                   </section>
                 )}
 

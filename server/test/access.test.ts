@@ -908,6 +908,40 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
     }
   });
 
+  test('a first password needs a proven email and a fresh sign-in, and later changes need the old one', async () => {
+    const who = await regular();
+    const set = (body: object, cookie?: string) =>
+      cookie
+        ? fetch(`${base}/api/auth/password`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) })
+        : who.call('/api/auth/password', { method: 'POST', body: JSON.stringify(body) });
+    const users = who.db.collection('users');
+    await users.updateOne({ _id: who._id }, { $unset: { passwordHash: '' }, $set: { emailVerified: false, googleId: `g-${who._id}` } });
+    assert.equal((await set({ newPassword: 'first-password-1' })).status, 403);
+    await users.updateOne({ _id: who._id }, { $set: { emailVerified: true } });
+
+    // A session from an hour ago
+    const { SignJWT } = await import('jose');
+    const { env } = await import('../src/env.ts');
+    const old = await new SignJWT({ userId: who._id.toHexString(), version: 0, expiresAt: new Date(Date.now() + 86_400_000).toISOString() })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuedAt(Math.floor(Date.now() / 1000) - 3600)
+      .setExpirationTime('7d')
+      .sign(new TextEncoder().encode(env.sessionSecret));
+    const stale = await set({ newPassword: 'first-password-1' }, `session=${old}`);
+    assert.equal(stale.status, 403);
+    assert.match((await stale.json()).error, /sign out/);
+
+    assert.equal((await set({ newPassword: 'short' })).status, 400);
+    const done = await set({ newPassword: 'first-password-1' });
+    assert.equal(done.status, 200);
+    assert.equal((await done.json()).user.hasPassword, true);
+    // Older sessions are over, and from now on the old password is needed
+    const cookie = done.headers.get('set-cookie')!.split(';')[0];
+    assert.equal((await set({ newPassword: 'second-password-1' }, `session=${old}`)).status, 401);
+    assert.equal((await set({ newPassword: 'second-password-1' }, cookie)).status, 400);
+    assert.equal((await set({ currentPassword: 'first-password-1', newPassword: 'second-password-1' }, cookie)).status, 200);
+  });
+
   test('AI helpers: off for demo accounts and other teams, private details stay out, and limits fall through to the next model', async () => {
     let mode: 'ok' | 'first-busy' | 'all-busy' | 'nonsense' = 'ok';
     const groq = await standIn(GROQ_PORT, ({ body }) => {
