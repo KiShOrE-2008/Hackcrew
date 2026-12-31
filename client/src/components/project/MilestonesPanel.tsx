@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Trash2 } from 'lucide-react';
 import { Milestone, ProjectView } from '@/lib/types';
 import { dueLabel, fromDateInput } from '@/lib/project';
+import { DateTimePicker } from '@/components/ui/DateTimePicker';
 
 interface Props {
   project: ProjectView;
@@ -119,7 +120,7 @@ export const MilestonesPanel: React.FC<Props> = ({ project, now, onAdd, onToggle
         <label className="sr-only" htmlFor="ms-due">
           Due date
         </label>
-        <input id="ms-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="field w-auto" />
+        <DateTimePicker dateOnly id="ms-due" label="Due date" value={dueDate} onChange={setDueDate} className="w-auto" />
         <button type="submit" className="btn btn-secondary" disabled={busy || !title.trim()}>
           Add
         </button>

@@ -5,6 +5,8 @@ import { HackathonView, HackathonPriority, HackathonMode, HackathonStatus } from
 import { problemStatementOf } from '@/lib/hackathon';
 import { EventImport, type EventFill } from './EventImport';
 import { generateCode, generateId, toDateTimeLocal } from '@/lib/utils';
+import { Menu } from '@/components/ui/Menu';
+import { DateTimePicker } from '@/components/ui/DateTimePicker';
 
 export type HackathonFormTab = 'basics' | 'dates' | 'problem';
 
@@ -288,31 +290,31 @@ const HackathonForm: React.FC<HackathonFormProps> = ({ hackathon, startTab, team
   const trackField = (
     <div>
       <label htmlFor="hf-domain" className="field-label">Track</label>
-      <select id="hf-domain" value={domain} onChange={(e) => setDomain(e.target.value)} className="field">
-        <option value="">Not set</option>
-        {domainOptions.map((d) => (
-          <option key={d} value={d}>
-            {d}
-          </option>
-        ))}
-      </select>
+      <Menu
+        id="hf-domain"
+        label="Track"
+        value={domain}
+        onChange={setDomain}
+        options={[{ value: '', label: 'Not set' }, ...domainOptions.map((d) => ({ value: d, label: d }))]}
+      />
     </div>
   );
   const formatField = (
     <div>
       <label htmlFor="hf-mode" className="field-label">Format</label>
-      <select id="hf-mode" value={mode} onChange={(e) => setMode(e.target.value as HackathonMode | '')} className="field">
-        <option value="">Not set</option>
-        <option value="online">Online</option>
-        <option value="offline">In person</option>
-        <option value="hybrid">Hybrid</option>
-      </select>
+      <Menu
+        id="hf-mode"
+        label="Format"
+        value={mode}
+        onChange={(v) => setMode(v as HackathonMode | '')}
+        options={[{ value: '', label: 'Not set' }, { value: 'online', label: 'Online' }, { value: 'offline', label: 'In person' }, { value: 'hybrid', label: 'Hybrid' }]}
+      />
     </div>
   );
   const dateField = (id: string, label: string, value: string, onChange: (value: string) => void) => (
     <div>
       <label htmlFor={id} className="field-label">{label}</label>
-      <input id={id} type="datetime-local" value={value} onChange={(e) => onChange(e.target.value)} className="field tabular-nums" />
+      <DateTimePicker id={id} label={label} value={value} onChange={onChange} />
     </div>
   );
 
@@ -325,16 +327,15 @@ const HackathonForm: React.FC<HackathonFormProps> = ({ hackathon, startTab, team
       </div>
       <div>
         <label htmlFor="hf-deadline" className="field-label">Submission deadline</label>
-        <input
+        <DateTimePicker
           id="hf-deadline"
-          type="datetime-local"
+          label="Submission deadline"
           value={submissionDeadline}
-          onChange={(e) => {
-            setSubmissionDeadline(e.target.value);
+          onChange={(value) => {
+            setSubmissionDeadline(value);
             setQuickDeadline(null);
           }}
-          aria-describedby="hf-deadline-hint"
-          className="field tabular-nums"
+          describedBy="hf-deadline-hint"
         />
         <div role="group" aria-label="Quick deadlines" className="mt-2 flex flex-wrap gap-2">
           {QUICK_DEADLINES.map((q) => (
@@ -399,21 +400,23 @@ const HackathonForm: React.FC<HackathonFormProps> = ({ hackathon, startTab, team
           {formatField}
           <div>
             <label htmlFor="hf-status" className="field-label">Status</label>
-            <select id="hf-status" value={status} onChange={(e) => setStatus(e.target.value as HackathonStatus)} className="field">
-              {STATUS_OPTIONS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+            <Menu
+              id="hf-status"
+              label="Status"
+              value={status}
+              onChange={(v) => setStatus(v as HackathonStatus)}
+              options={STATUS_OPTIONS}
+            />
           </div>
           <div>
             <label htmlFor="hf-priority" className="field-label">Priority</label>
-            <select id="hf-priority" value={priority} onChange={(e) => setPriority(e.target.value as HackathonPriority)} className="field">
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </select>
+            <Menu
+              id="hf-priority"
+              label="Priority"
+              value={priority}
+              onChange={(v) => setPriority(v as HackathonPriority)}
+              options={[{ value: 'high', label: 'High' }, { value: 'medium', label: 'Medium' }, { value: 'low', label: 'Low' }]}
+            />
           </div>
         </>
       )}

@@ -241,7 +241,7 @@ for (const size of [SIZES[0], SIZES[1], { name: 'phone-sideways', width: 844, he
     const check = async (name: string, button: string) => {
       const dialog = page.getByRole('dialog');
       await expect(dialog.getByRole('button', { name: button })).toBeInViewport({ ratio: 1 });
-      await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport({ ratio: 1 });
       await page.waitForTimeout(400); // the opening animation
       expect(await findLayoutProblems(page)).toEqual([]);
       if (size.touch) expect((await findSmallTargets(page)) ?? []).toEqual([]);

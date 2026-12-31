@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { buildTeamHeatmap, heatLevel, type TeamCell } from '@/lib/heatmap';
 import { teamDaySummary } from '@/lib/teamSummary';
 import { Copy } from 'lucide-react';
+import { Menu } from '@/components/ui/Menu';
 
 const LEVEL_CLASS = ['bg-heat-0', 'bg-heat-1', 'bg-heat-2', 'bg-heat-3', 'bg-heat-4'];
 const CELL = 14;
@@ -260,15 +261,14 @@ export const TeamActivityPanel: React.FC<Props> = ({ hackathon }) => {
                 <label className="sr-only" htmlFor="summary-day">
                   Day
                 </label>
-                <select
+                <Menu
                   id="summary-day"
-                  value={summaryDay}
-                  onChange={(e) => setSummaryDay(Number(e.target.value) as 0 | 1)}
-                  className="field tap w-auto py-1 pr-8 text-sm"
-                >
-                  <option value={0}>Today</option>
-                  <option value={1}>Yesterday</option>
-                </select>
+                  label="Day"
+                  value={String(summaryDay)}
+                  onChange={(v) => setSummaryDay(Number(v) as 0 | 1)}
+                  options={[{ value: '0', label: 'Today' }, { value: '1', label: 'Yesterday' }]}
+                  className="w-auto py-1"
+                />
                 <button
                   type="button"
                   className="btn btn-secondary text-sm py-1.5"

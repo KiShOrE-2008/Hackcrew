@@ -703,6 +703,35 @@ hackathonsRouter.post('/:id/team', async (req, res) => {
   res.status(201).json({ hackathon: await fullView(updated, userId), emailed });
 });
 
+// Change what a teammate does on the team
+hackathonsRouter.patch('/:id/team/:operativeId', async (req, res) => {
+  const filter = accessibleById(req.params.id, res);
+  if (!filter) return notFound(res);
+  const parsed = z.object({ role: z.string().trim().min(1).max(100) }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Send { "role": "Designer" }.' });
+    return;
+  }
+  const userId = currentUserId(res);
+  const { hackathons } = await collections();
+  const doc = await hackathons.findOne(filter);
+  if (!doc) return notFound(res);
+  if (!doc.ownerId.equals(userId)) {
+    res.status(403).json({ error: OWNER_ONLY });
+    return;
+  }
+  const updated = await hackathons.findOneAndUpdate(
+    { _id: doc._id, 'operatives.id': req.params.operativeId },
+    { $set: { 'operatives.$.role': parsed.data.role, updatedAt: new Date() }, $inc: { version: 1 } },
+    { returnDocument: 'after' }
+  );
+  if (!updated) {
+    res.status(404).json({ error: 'That person is no longer on the team.' });
+    return;
+  }
+  res.json({ hackathon: await fullView(updated, userId) });
+});
+
 // Remove someone from the team. The owner can remove anyone else; a member can remove only themselves (leave)
 hackathonsRouter.delete('/:id/team/:operativeId', async (req, res) => {
   const filter = accessibleById(req.params.id, res);

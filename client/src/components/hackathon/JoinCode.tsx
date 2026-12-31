@@ -39,6 +39,18 @@ export const JoinCode: React.FC<{ hackathon: HackathonView }> = ({ hackathon }) 
       () => setNote(done),
       () => setNote(`Copy this: ${text}`)
     );
+  const copyLink = () => {
+    setNote(null);
+    setError(null);
+    void (async () => {
+      try {
+        const current = (await api.joinLink(hackathon.id)) ?? (await api.createJoinLink(hackathon.id));
+        await copy(current.url, 'Link copied. Paste it in your team chat.');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Please try again.');
+      }
+    })();
+  };
   const share = (l: JoinLink) =>
     navigator
       .share({ title: `Join ${hackathon.teamName}`, text: `Join team ${hackathon.teamName} for ${hackathon.title} on Hackcrew`, url: l.url })
@@ -46,10 +58,21 @@ export const JoinCode: React.FC<{ hackathon: HackathonView }> = ({ hackathon }) 
 
   return (
     <>
-      <button type="button" onClick={show} className="btn btn-primary w-full">
-        <QrIcon className="w-4 h-4" />
-        Show QR code to join
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={show} className="btn btn-secondary flex-1">
+          <QrIcon className="w-4 h-4" />
+          Show QR code
+        </button>
+        <button type="button" onClick={copyLink} className="btn btn-secondary flex-1">
+          <Copy className="w-4 h-4" />
+          Copy join link
+        </button>
+      </div>
+      {!open && (note || error) && (
+        <p role="status" className={`text-xs break-words ${error ? 'text-danger' : 'text-ok'}`}>
+          {error ?? note}
+        </p>
+      )}
       {open && (
         <Modal title={`Join ${hackathon.teamName}`} onClose={() => setOpen(false)}>
           <div className="px-6 py-6 text-center">

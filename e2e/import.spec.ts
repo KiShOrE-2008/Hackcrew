@@ -69,15 +69,15 @@ test('an Unstop link fills in the form, and the person picks the deadline', asyn
     expect(unstop.seen[0].path).toBe('/api/public/competition/1881869');
     await expect(form.getByLabel('Hackathon name')).toHaveValue('DevHack 8.0');
     await expect(form.getByLabel('Your team name')).toHaveValue(team);
-    await expect(form.getByLabel('Format')).toHaveValue('hybrid');
+    await expect(form.getByRole('button', { name: /^Format:/ })).toHaveAttribute('value', 'hybrid');
     await expect(form.getByLabel('Event website')).toHaveValue('https://unstop.com/hackathons/devhack-80-1881869');
-    await expect(form.getByLabel('Registration closes')).toHaveValue('2027-01-11T23:59');
+    await expect(form.getByRole('button', { name: /^Registration closes:/ })).toHaveAttribute('value', '2027-01-11T23:59');
     // Never guessed
-    await expect(form.getByLabel('Submission deadline', { exact: true })).toHaveValue('');
+    await expect(form.getByRole('button', { name: /^Submission deadline:/ })).toHaveAttribute('value', '');
     const round = form.getByRole('button', { name: 'Final Submission' });
     await round.click();
     await expect(round).toHaveAttribute('aria-pressed', 'true');
-    await expect(form.getByLabel('Submission deadline', { exact: true })).toHaveValue('2027-02-07T18:00');
+    await expect(form.getByRole('button', { name: /^Submission deadline:/ })).toHaveAttribute('value', '2027-02-07T18:00');
     for (const width of [320, 700, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       await noSideways(page);
@@ -89,7 +89,7 @@ test('an Unstop link fills in the form, and the person picks the deadline', asyn
     await link.fill('https://unstop.com/hackathons/second-2222222');
     await form.getByRole('button', { name: 'Fill in' }).click();
     await expect(form.getByLabel('Hackathon name')).toHaveValue('Second Hack');
-    await expect(form.getByLabel('Submission deadline', { exact: true })).toHaveValue('');
+    await expect(form.getByRole('button', { name: /^Submission deadline:/ })).toHaveAttribute('value', '');
     await expect(form.getByText('Unstop lists no rounds')).toBeVisible();
 
     // Failures say what to do, and leave the form alone
@@ -139,9 +139,9 @@ test('a Devpost link asks for the page text, and reads the deadline with and wit
     await start();
     const text = form.getByLabel('Text from the Devpost page');
     await text.fill('AI Agents Challenge\nBuild something useful\nDeadline\nJan 15, 2027 @ 5:00pm PST\nOnline');
-    await expect(form.getByLabel('Submission deadline', { exact: true })).toHaveValue('2027-01-16T06:30');
+    await expect(form.getByRole('button', { name: /^Submission deadline:/ })).toHaveAttribute('value', '2027-01-16T06:30');
     await expect(form.getByText('Deadline filled in from')).toBeVisible();
-    await expect(form.getByLabel('Format')).toHaveValue('online');
+    await expect(form.getByRole('button', { name: /^Format:/ })).toHaveAttribute('value', 'online');
     await expect(form.getByLabel('Event website')).toHaveValue('https://ai-agents-2027.devpost.com/');
     // Demo accounts are not offered AI
     await expect(form.getByRole('button', { name: 'Read it with AI' })).toHaveCount(0);
@@ -154,7 +154,7 @@ test('a Devpost link asks for the page text, and reads the deadline with and wit
     await expect(form.getByText('to Groq, an outside AI service')).toBeVisible();
     expect(groq.seen).toHaveLength(0);
     await form.getByRole('button', { name: 'Read it with AI' }).click();
-    await expect(form.getByLabel('Submission deadline', { exact: true })).toHaveValue('2027-01-20T23:30');
+    await expect(form.getByRole('button', { name: /^Submission deadline:/ })).toHaveAttribute('value', '2027-01-20T23:30');
     await expect(form.getByLabel('Hackathon name')).toHaveValue('AI Agents Challenge');
     const sent = groq.seen[0].body.messages[1].content as string;
     expect(sent).not.toContain('asha@');

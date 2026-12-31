@@ -3,6 +3,7 @@ import { Trophy } from 'lucide-react';
 import { HackathonOutcome, HackathonResult } from '@/lib/types';
 import { OUTCOME_LABEL } from '@/lib/hackathon';
 import { CertificatesSection } from './CertificatesSection';
+import { Menu } from '@/components/ui/Menu';
 
 interface Props {
   hackathonId: string;
@@ -71,18 +72,13 @@ export const ResultPanel: React.FC<Props> = ({ hackathonId, userId, result, onSa
               <label htmlFor="result-outcome" className="field-label">
                 Outcome
               </label>
-              <select
+              <Menu
                 id="result-outcome"
+                label="Outcome"
                 value={draft.outcome}
-                onChange={(e) => setDraft((d) => ({ ...d, outcome: e.target.value as HackathonOutcome }))}
-                className="field"
-              >
-                {(Object.keys(OUTCOME_LABEL) as HackathonOutcome[]).map((o) => (
-                  <option key={o} value={o}>
-                    {OUTCOME_LABEL[o]}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setDraft((d) => ({ ...d, outcome: v as HackathonOutcome }))}
+                options={(Object.keys(OUTCOME_LABEL) as HackathonOutcome[]).map((o) => ({ value: o, label: OUTCOME_LABEL[o] }))}
+              />
             </div>
             <div>
               <label htmlFor="result-placement" className="field-label">

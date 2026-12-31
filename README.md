@@ -215,7 +215,7 @@ This is the easiest way to let a team or judges try the app: deploy it and share
 ## Friends
 
 - Open **Friends** in the header. Type a username (suggestions appear as you type) and send a request. It becomes a friendship once they accept. If they had already asked you, sending one back accepts theirs.
-- On a hackathon you added, the Team panel lists friends who are not on the team yet, each with an **Invite** button. Pick the role first under **Role for new teammates**. The Friends page also has an **Invite to a team** menu next to each friend.
+- On a hackathon you added, the Team panel has one **Add teammates** box: it lists friends who are not on the team yet, and takes a name, a username or an email address. Everyone joins as a Developer; change the role on their row. The Friends page also has an **Invite to a team** menu next to each friend.
 - A friend invited this way gets a notification and an email. They can **Join team** or **Decline** from the **Team invitations** section of their Friends page. On the team list they appear as `@username`, and their email address is not shown.
 - **Invite by username** in a hackathon's Team panel or a project's People panel: type any username (friends are suggested first). A friend gets the invitation straight away. Anyone else gets a friend request first; the request tells them what they were invited to, and the invitation reaches them (with the email, for teams) once they accept. Until then the team or project lists them as **Friend request sent**. Declining or cancelling the friend request withdraws the invitation too.
 - Removing a friend or deleting an account removes the friendship and any pending team invites. Demo accounts cannot add friends.

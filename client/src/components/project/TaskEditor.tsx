@@ -6,6 +6,8 @@ import { BOARD_COLUMNS, TASK_PRIORITY_META, fromDateInput, timeAgo, toDateInput 
 import { Modal } from './Modal';
 import { CommentThread } from '../CommentThread';
 import { Attachments } from '../Attachments';
+import { Menu } from '@/components/ui/Menu';
+import { DateTimePicker } from '@/components/ui/DateTimePicker';
 
 interface Props {
   task: ProjectTask;
@@ -78,25 +80,25 @@ export const TaskEditor: React.FC<Props> = ({ task, project, currentUserId, now,
             <label htmlFor="te-column" className="field-label">
               Column
             </label>
-            <select id="te-column" value={column} onChange={(e) => setColumn(e.target.value as BoardColumn)} className="field">
-              {BOARD_COLUMNS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
+            <Menu
+              id="te-column"
+              label="Column"
+              value={column}
+              onChange={(v) => setColumn(v as BoardColumn)}
+              options={BOARD_COLUMNS.map((c) => ({ value: c.id, label: c.label }))}
+            />
           </div>
           <div>
             <label htmlFor="te-priority" className="field-label">
               Priority
             </label>
-            <select id="te-priority" value={priority} onChange={(e) => setPriority(e.target.value as TaskPriority)} className="field">
-              {(Object.keys(TASK_PRIORITY_META) as TaskPriority[]).map((p) => (
-                <option key={p} value={p}>
-                  {TASK_PRIORITY_META[p].label}
-                </option>
-              ))}
-            </select>
+            <Menu
+              id="te-priority"
+              label="Priority"
+              value={priority}
+              onChange={(v) => setPriority(v as TaskPriority)}
+              options={(Object.keys(TASK_PRIORITY_META) as TaskPriority[]).map((p) => ({ value: p, label: TASK_PRIORITY_META[p].label }))}
+            />
           </div>
           <div>
             <div className="flex items-baseline justify-between gap-2">
@@ -109,21 +111,19 @@ export const TaskEditor: React.FC<Props> = ({ task, project, currentUserId, now,
                 </button>
               )}
             </div>
-            <select id="te-assignee" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="field">
-              <option value="">Unassigned</option>
-              {project.members.map((m) => (
-                <option key={m.userId} value={m.userId}>
-                  {m.name}
-                  {m.userId === currentUserId ? ' (you)' : ''}
-                </option>
-              ))}
-            </select>
+            <Menu
+              id="te-assignee"
+              label="Assignee"
+              value={assigneeId}
+              onChange={setAssigneeId}
+              options={[{ value: '', label: 'Unassigned' }, ...project.members.map((m) => ({ value: m.userId, label: m.userId === currentUserId ? `${m.name} (you)` : m.name, person: true }))]}
+            />
           </div>
           <div>
             <label htmlFor="te-due" className="field-label">
               Due date
             </label>
-            <input id="te-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="field" />
+            <DateTimePicker dateOnly id="te-due" label="Due date" value={dueDate} onChange={setDueDate} />
           </div>
         </div>
         {project.milestones.length > 0 && (
@@ -131,15 +131,13 @@ export const TaskEditor: React.FC<Props> = ({ task, project, currentUserId, now,
             <label htmlFor="te-milestone" className="field-label">
               Milestone
             </label>
-            <select id="te-milestone" value={milestoneId} onChange={(e) => setMilestoneId(e.target.value)} className="field">
-              <option value="">None</option>
-              {project.milestones.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.title}
-                  {m.done ? ' (reached)' : ''}
-                </option>
-              ))}
-            </select>
+            <Menu
+              id="te-milestone"
+              label="Milestone"
+              value={milestoneId}
+              onChange={setMilestoneId}
+              options={[{ value: '', label: 'None' }, ...project.milestones.map((m) => ({ value: m.id, label: m.done ? `${m.title} (reached)` : m.title }))]}
+            />
           </div>
         )}
         {project.github && (
@@ -148,18 +146,18 @@ export const TaskEditor: React.FC<Props> = ({ task, project, currentUserId, now,
               Pull request on {project.github.repo}
             </label>
             {project.github.pulls.length > 0 ? (
-              <select id="te-pull" value={pullRequest} onChange={(e) => setPullRequest(e.target.value)} className="field">
-                <option value="">None</option>
-                {/* Keep a linked number selectable even if it is no longer among the recent ones */}
-                {pullRequest && !project.github.pulls.some((p) => String(p.number) === pullRequest) && (
-                  <option value={pullRequest}>#{pullRequest}</option>
-                )}
-                {project.github.pulls.map((p) => (
-                  <option key={p.number} value={p.number}>
-                    #{p.number} {p.title} ({p.state})
-                  </option>
-                ))}
-              </select>
+              <Menu
+                id="te-pull"
+                label="Pull request"
+                value={pullRequest}
+                onChange={setPullRequest}
+                options={[
+                  { value: '', label: 'None' },
+                  // Keep a linked number selectable even if it is no longer among the recent ones
+                  ...(pullRequest && !project.github.pulls.some((p) => String(p.number) === pullRequest) ? [{ value: pullRequest, label: `#${pullRequest}` }] : []),
+                  ...project.github.pulls.map((p) => ({ value: String(p.number), label: `#${p.number} ${p.title} (${p.state})` })),
+                ]}
+              />
             ) : (
               <input
                 id="te-pull"

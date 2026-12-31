@@ -6,6 +6,7 @@ import { problemStatementOf } from '@/lib/hackathon';
 import { ListChecks } from 'lucide-react';
 import { HackathonView } from '@/lib/types';
 import { dueAt, positionIn, starterTasks, type StarterTask } from '@/lib/starterTasks';
+import { Menu } from '@/components/ui/Menu';
 
 interface Props {
   hackathon: HackathonView;
@@ -126,21 +127,16 @@ export const StarterTasks: React.FC<Props> = ({ hackathon, onAdd }) => {
             <label htmlFor="copy-from" className="field-label">
               Copy from
             </label>
-            <select
+            <Menu
               id="copy-from"
+              label="Copy from"
               value={from?.id ?? ''}
-              onChange={(e) => {
-                setPastId(e.target.value);
-                setSkipped(new Set());
-              }}
-              className="field"
-            >
-              {past.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.title} ({h.tasks.length} tasks)
-                </option>
-              ))}
-            </select>
+              onChange={(v) => {
+              setPastId(v);
+              setSkipped(new Set());
+            }}
+              options={past.map((h) => ({ value: h.id, label: `${h.title} (${h.tasks.length} tasks)` }))}
+            />
             <p className="mt-1 text-xs text-ink-3">Copied unticked and unassigned, with due dates moved to this hackathon's timeline.</p>
           </div>
         )

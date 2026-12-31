@@ -31,6 +31,7 @@ import { IdeaBoard } from '@/components/hackathon/IdeaBoard';
 import { STATUS_META, describeDeadline, formatDate, generateId, isOverdue } from '@/lib/utils';
 import { ErrorScreen } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
+import { Menu } from '@/components/ui/Menu';
 
 const MODE_LABEL: Record<string, string> = { online: 'online', offline: 'in person', hybrid: 'hybrid' };
 
@@ -370,18 +371,15 @@ export default function HackathonDetailPage() {
             <label className="sr-only" htmlFor="status-select">
               Status
             </label>
-            <select
+            <Menu
               id="status-select"
+              label="Status"
               value={hackathon.status}
-              onChange={(e) => handleStatusChange(e.target.value as HackathonStatus)}
-              className={`tap h-9 rounded-lg pl-3 pr-8 text-sm font-medium border-0 cursor-pointer ${meta.badge}`}
-            >
-              {(Object.keys(STATUS_META) as HackathonStatus[]).map((s) => (
-                <option key={s} value={s}>
-                  {STATUS_META[s].label}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => handleStatusChange(v as HackathonStatus)}
+              options={(Object.keys(STATUS_META) as HackathonStatus[]).map((s) => ({ value: s, label: STATUS_META[s].label }))}
+              className={`tap h-9 rounded-lg px-3 text-sm font-medium border-0 ${meta.badge}`}
+              bare
+            />
             <TeamChat kind="hackathon" id={hackathon.id} title={hackathon.title} people={hackathon.operatives.map((o) => ({ name: o.name, username: o.username }))} canModerate={isOwner} />
             {countdownTarget(hackathon) && (
               <button onClick={() => setCountdownOpen(true)} className="btn btn-secondary">
@@ -509,6 +507,7 @@ export default function HackathonDetailPage() {
               />
               <TaskChecklist
                 hackathonId={hackathon.id}
+                deadline={hackathon.submissionDeadline}
                 openCommentsFor={new URLSearchParams(window.location.search).get('comments')}
                 tasks={hackathon.tasks}
                 operatives={hackathon.operatives}
@@ -573,6 +572,12 @@ export default function HackathonDetailPage() {
               onInviteFriend={handleInviteFriend}
               onInviteByUsername={handleInviteByUsername}
               onRemove={handleRemove}
+              onRoleChange={(operativeId, role) =>
+                void api
+                  .setTeammateRole(hackathon.id, operativeId, role)
+                  .then((r) => setHackathon(r.hackathon))
+                  .catch((err) => addToast('Could not change the role', errorMessage(err), 'alert'))
+              }
             />
             {isOwner && canEmail && <CopyTeam hackathonId={hackathon.id} onCopied={setHackathon} />}
             <DiscordPanel kind="hackathon" id={hackathon.id} canConnect={isOwner && canEmail} />

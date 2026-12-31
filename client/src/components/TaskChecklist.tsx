@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { CommentThread } from './CommentThread';
 import { Attachments } from './Attachments';
+import { DateTimePicker } from './ui/DateTimePicker';
+import { Menu } from './ui/Menu';
 import { TaskView, OperativeView } from '@/lib/types';
 import { Check, LifeBuoy, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import { getInitials, toDateTimeLocal } from '@/lib/utils';
@@ -24,6 +26,8 @@ interface TaskChecklistProps {
   // The hackathon, for comments on its tasks; a task whose comments start open (from a notification)
   hackathonId?: string;
   openCommentsFor?: string | null;
+  // The submission deadline, marked in the due date calendar
+  deadline?: string | null;
 }
 
 const WEIGHT_LABEL: Record<number, string> = { 1: 'Small', 2: 'Medium', 3: 'Large' };
@@ -54,26 +58,16 @@ function DueChip({ task, now }: { task: TaskView; now: number }) {
   );
 }
 
-function AssigneeSelect({
-  id,
-  value,
-  operatives,
-  onChange,
-}: {
-  id: string;
-  value: string;
-  operatives: OperativeView[];
-  onChange: (value: string) => void;
-}) {
+function AssigneeMenu({ id, value, operatives, onChange }: { id: string; value: string; operatives: OperativeView[]; onChange: (value: string) => void }) {
   return (
-    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className="field w-auto flex-1 sm:flex-none sm:max-w-44">
-      <option value="">Unassigned</option>
-      {operatives.map((op) => (
-        <option key={op.id} value={op.id}>
-          {op.name}
-        </option>
-      ))}
-    </select>
+    <Menu
+      id={id}
+      label="Assigned to"
+      value={value}
+      onChange={onChange}
+      options={[{ value: '', label: 'Unassigned' }, ...operatives.map((op) => ({ value: op.id, label: op.name, person: true }))]}
+      className="w-auto flex-1 sm:flex-none sm:w-48"
+    />
   );
 }
 
@@ -87,6 +81,7 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
   onStuck,
   hackathonId,
   openCommentsFor = null,
+  deadline,
 }) => {
   const [newTitle, setNewTitle] = useState('');
   // Comment counts per task, and the task whose thread is open
@@ -254,10 +249,10 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
                 {editingId === task.id && (
                   <form onSubmit={saveEdit} className="mt-3 ml-8 flex flex-wrap items-end gap-2">
                     <div>
-                      <label htmlFor={`edit-assignee-${task.id}`} className="field-label">
+                      <span className="field-label" aria-hidden="true">
                         Assigned to
-                      </label>
-                      <AssigneeSelect
+                      </span>
+                      <AssigneeMenu
                         id={`edit-assignee-${task.id}`}
                         value={editAssignee}
                         operatives={operatives}
@@ -265,16 +260,10 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
                       />
                     </div>
                     <div>
-                      <label htmlFor={`edit-due-${task.id}`} className="field-label">
+                      <span className="field-label" aria-hidden="true">
                         Due
-                      </label>
-                      <input
-                        id={`edit-due-${task.id}`}
-                        type="datetime-local"
-                        value={editDue}
-                        onChange={(e) => setEditDue(e.target.value)}
-                        className="field w-auto tabular-nums"
-                      />
+                      </span>
+                      <DateTimePicker id={`edit-due-${task.id}`} label="Due date" value={editDue} onChange={setEditDue} deadline={deadline} className="w-auto" />
                     </div>
                     <button type="submit" className="btn btn-primary">
                       Save
@@ -303,34 +292,25 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
           className="field"
         />
         <div className="flex flex-wrap items-center gap-2">
-          <label className="sr-only" htmlFor="new-task-weight">
-            Size
-          </label>
-          <select
-            id="new-task-weight"
-            value={newWeight}
-            onChange={(e) => setNewWeight(Number(e.target.value))}
-            className="field w-auto flex-1 sm:flex-none"
-          >
-            <option value={1}>Small</option>
-            <option value={2}>Medium</option>
-            <option value={3}>Large</option>
-          </select>
-          <label className="sr-only" htmlFor="new-task-assignee">
-            Assignee
-          </label>
-          <AssigneeSelect id="new-task-assignee" value={newAssignee} operatives={operatives} onChange={setNewAssignee} />
-          <label className="sr-only" htmlFor="new-task-due">
-            Due date
-          </label>
-          <input
-            id="new-task-due"
-            type="datetime-local"
-            value={newDue}
-            onChange={(e) => setNewDue(e.target.value)}
-            className="field w-auto flex-1 sm:flex-none tabular-nums"
-            title="Due date (optional)"
-          />
+          <fieldset className="flex flex-1 sm:flex-none rounded-lg border border-rule-strong bg-surface p-0.5">
+            <legend className="sr-only">Size</legend>
+            {Object.entries(WEIGHT_LABEL).map(([weight, name]) => (
+              <label key={weight} className="tap flex flex-1 items-center justify-center cursor-pointer">
+                <input
+                  type="radio"
+                  name="new-task-weight"
+                  checked={newWeight === Number(weight)}
+                  onChange={() => setNewWeight(Number(weight))}
+                  className="peer sr-only"
+                />
+                <span className="w-full rounded-md px-3 py-1.5 text-center text-sm text-ink-2 transition-colors hover:bg-sunken peer-checked:bg-accent-soft peer-checked:font-medium peer-checked:text-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent">
+                  {name}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <AssigneeMenu id="new-task-assignee" value={newAssignee} operatives={operatives} onChange={setNewAssignee} />
+          <DateTimePicker id="new-task-due" label="Due date" value={newDue} onChange={setNewDue} deadline={deadline} className="w-auto flex-1 sm:flex-none" />
           <button type="submit" className="btn btn-primary ml-auto" disabled={!newTitle.trim()}>
             <Plus className="w-4 h-4" />
             Add task

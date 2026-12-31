@@ -427,6 +427,22 @@ describe('access between accounts', { skip: client ? false : `no MongoDB at ${MO
     assert.deepEqual(operatives.map((o: { id: string; role: string; userId: string }) => [o.id, o.role, o.userId]), [['op-lead', 'Lead', lead.id], ['op-kept', 'Designer', friend.id]]);
   });
 
+  test('only the team lead changes a teammate role', async () => {
+    const [lead, friend, stranger] = [await person('Rolelead'), await person('Rolefriend'), await person('Rolestranger')];
+    const id = await hackathonOf(lead, {
+      operatives: [{ id: 'op-kept', name: 'Rolefriend', email: '', role: 'Developer', avatar: '', userId: null, invitePending: true }],
+    });
+    const url = `/api/hackathons/${id}/team/op-kept`;
+    const changed = await lead.call(url, 'PATCH', { role: 'Designer' });
+    assert.equal(changed.status, 200);
+    assert.equal(changed.body.hackathon.operatives.find((o: { id: string }) => o.id === 'op-kept').role, 'Designer');
+    assert.equal((await stranger.call(url, 'PATCH', { role: 'Lead' })).status, 404);
+    const code = (await lead.call(`/api/hackathons/${id}/join-link`, 'POST')).body.link.code;
+    assert.equal((await friend.call(`/api/invites/${code}/accept`, 'POST')).status, 200);
+    assert.equal((await friend.call(url, 'PATCH', { role: 'Lead' })).status, 403);
+    assert.equal((await lead.call(`/api/hackathons/${id}/team/op-none`, 'PATCH', { role: 'Designer' })).status, 404);
+  });
+
   test('guessing join codes is cut off, without stopping emailed invites', async () => {
     const guesser = await person('Guesser');
     let last = 0;

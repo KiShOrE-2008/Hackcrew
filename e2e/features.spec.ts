@@ -93,8 +93,9 @@ test('commits count on the profile, and the filter can show only them', async ({
   const page = await context.newPage();
   await page.goto('/profile');
   await expect(page.getByText(/5 commits/)).toBeVisible();
-  const filter = page.locator('select').filter({ has: page.locator('option', { hasText: 'Commits' }) });
-  await filter.selectOption('commit');
+  const filter = page.getByRole('button', { name: /^Count:/ });
+  await filter.click();
+  await page.getByRole('option', { name: /Commits/ }).click();
   await expect(page.getByText(/^5 active days · 5 commits$/)).toBeVisible();
   await context.close();
 });
@@ -392,7 +393,7 @@ test('tasks can be copied from a past hackathon', async ({ browser }) => {
   await page.goto(`/dashboard/hackathons/${target.id}`);
   await page.getByRole('tab', { name: 'From a past hackathon' }).click();
   await expect(page.getByText('Loading your hackathons…')).toBeVisible();
-  await expect(page.getByLabel('Copy from')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Copy from:/ })).toBeVisible();
   await page.getByRole('button', { name: /^Add \d+ tasks?$/ }).click();
   await expect(page.getByText('Tasks added')).toBeVisible();
   const after = (await (await viewer.api.get(`/api/hackathons/${target.id}`)).json()).hackathon;
@@ -681,7 +682,7 @@ test('a teammate joins with the code, and both find the hours they share', async
   const lead = await browser.newContext({ storageState: listed.storageState });
   const page = await lead.newPage();
   await page.goto(`/dashboard/hackathons/${own.id}`);
-  await page.getByRole('button', { name: 'Show QR code to join' }).click();
+  await page.getByRole('button', { name: 'Show QR code' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('img', { name: /^QR code to join/ })).toBeVisible();
   const code = (await dialog.getByText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/).innerText()).trim();
@@ -840,12 +841,12 @@ test('a hackathon is added with three fields, and its page lists what is left to
   const form = page.getByRole('dialog', { name: 'Add a hackathon' });
   await expect(form.getByLabel('Hackathon name')).toBeFocused();
   await expect(form.getByLabel('Your team name')).not.toHaveValue('');
-  await expect(form.getByLabel('Track')).toBeHidden();
+  await expect(form.getByRole('button', { name: /^Track:/ })).toBeHidden();
 
   // A mistake in the folded part opens it instead of failing silently
   await form.getByLabel('Hackathon name').fill('Short Form Hack');
   await form.getByRole('button', { name: 'In 48 hours' }).click();
-  await expect(form.getByLabel('Submission deadline')).not.toHaveValue('');
+  await expect(form.getByRole('button', { name: /^Submission deadline:/ })).not.toHaveAttribute('value', '');
   await form.getByRole('button', { name: 'Add more details' }).click();
   await form.getByLabel('Event website').fill('not a link');
   await form.getByRole('button', { name: 'Add more details' }).click();
@@ -882,7 +883,7 @@ test('a hackathon is added with three fields, and its page lists what is left to
   await expect(page.getByText('Build something short.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Add a date' }).click();
-  await expect(edit.getByLabel('Final presentation')).toBeVisible();
+  await expect(edit.getByRole('button', { name: /^Final presentation:/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await setup.getByRole('button', { name: 'Hide the setup list' }).click();
   await page.reload();

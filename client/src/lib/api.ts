@@ -579,6 +579,11 @@ export const api = {
       hackathonUrl(id, `/team/${encodeURIComponent(operativeId)}`),
       { method: 'DELETE' }
     ),
+  setTeammateRole: (id: string, operativeId: string, role: string) =>
+    request<{ hackathon: HackathonView }>(hackathonUrl(id, `/team/${encodeURIComponent(operativeId)}`), {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
   emailTeam: (id: string, note: string) =>
     request<{ sent: number }>(hackathonUrl(id, '/email-team'), { method: 'POST', body: JSON.stringify({ note }) }),
   calendarUrl: (id?: string) => (id ? hackathonUrl(id, '/calendar.ics') : '/api/hackathons/calendar.ics'),

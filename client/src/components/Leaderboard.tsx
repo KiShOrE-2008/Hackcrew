@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { Flame, Trophy } from 'lucide-react';
 import { api } from '@/lib/api';
 import { LeaderboardRow } from '@/lib/types';
+import { Menu } from '@/components/ui/Menu';
 
 type Column = 'wins' | 'hackathons' | 'currentStreak' | 'longestStreak';
 const COLUMNS: { id: Column; label: string }[] = [
@@ -77,16 +78,17 @@ export const Leaderboard: React.FC = () => {
         </>
       ) : (
         <>
-          <label className="mt-3 flex items-center gap-2 text-sm text-ink-2">
-            Rank by
-            <select value={sort} onChange={(e) => setSort(e.target.value as Column)} className="field tap w-auto py-1 pr-8">
-              {COLUMNS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="mt-3 flex items-center gap-2 text-sm text-ink-2">
+            <span aria-hidden="true">Rank by</span>
+            <Menu
+              id="leaderboard-sort"
+              label="Rank by"
+              value={sort}
+              onChange={(v) => setSort(v as Column)}
+              options={COLUMNS.map((c) => ({ value: c.id, label: c.label }))}
+              className="w-auto py-1"
+            />
+          </div>
           <ol className="mt-3 divide-y divide-rule">
             {rows.map((r) => (
               <li key={r.userId} className={`flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 ${r.isMe ? 'font-medium' : ''}`}>

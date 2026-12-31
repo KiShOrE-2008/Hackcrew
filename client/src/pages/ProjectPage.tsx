@@ -23,6 +23,7 @@ import { BOARD_COLUMNS, COLUMN_LABEL, PROJECT_STATUSES, PROJECT_STATUS_META, isC
 import { generateId } from '@/lib/utils';
 import { ErrorScreen } from '@/components/ErrorScreen';
 import { PageSkeleton } from '@/components/Loading';
+import { Menu } from '@/components/ui/Menu';
 
 const DAY = 24 * 60 * 60 * 1000;
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : 'Please try again.');
@@ -277,18 +278,15 @@ export default function ProjectPage() {
             <label className="sr-only" htmlFor="project-status">
               Status
             </label>
-            <select
+            <Menu
               id="project-status"
+              label="Status"
               value={project.status}
-              onChange={(e) => handleStatus(e.target.value as ProjectStatus)}
-              className={`tap h-9 rounded-lg pl-3 pr-8 text-sm font-medium border-0 cursor-pointer ${meta.badge}`}
-            >
-              {PROJECT_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {PROJECT_STATUS_META[s].label}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => handleStatus(v as ProjectStatus)}
+              options={PROJECT_STATUSES.map((s) => ({ value: s, label: PROJECT_STATUS_META[s].label }))}
+              className={`tap h-9 rounded-lg px-3 text-sm font-medium border-0 ${meta.badge}`}
+              bare
+            />
             <button onClick={() => setEditing(true)} className="btn btn-secondary">
               <Pencil className="w-4 h-4" />
               Edit

@@ -3,6 +3,7 @@ import { ArrowRight, Plus, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { HackathonMoney, HackathonView } from '@/lib/types';
 import { CURRENCIES, formatMoney, guessCurrency, parseMoney, settle } from '@/lib/money';
+import { Menu } from '@/components/ui/Menu';
 
 interface Props {
   hackathon: HackathonView;
@@ -118,13 +119,13 @@ export const MoneyPanel: React.FC<Props> = ({ hackathon, currentUserId, isOwner,
             <label htmlFor="expense-payer" className="field-label">
               Paid by
             </label>
-            <select id="expense-payer" value={paidBy} onChange={(e) => setPaidBy(e.target.value)} className="field">
-              {team.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <Menu
+              id="expense-payer"
+              label="Paid by"
+              value={paidBy}
+              onChange={setPaidBy}
+              options={team.map((p) => ({ value: p.id, label: p.name, person: true }))}
+            />
           </div>
           <fieldset>
             <legend className="field-label">Split equally among</legend>
@@ -164,11 +165,13 @@ export const MoneyPanel: React.FC<Props> = ({ hackathon, currentUserId, isOwner,
               <label htmlFor="money-currency" className="field-label">
                 Currency
               </label>
-              <select id="money-currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className="field">
-                {CURRENCIES.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
+              <Menu
+                id="money-currency"
+                label="Currency"
+                value={currency}
+                onChange={setCurrency}
+                options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+              />
             </div>
           </div>
           <label className="tap flex items-center gap-2 text-sm">

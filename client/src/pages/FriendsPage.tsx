@@ -11,6 +11,7 @@ import { Leaderboard } from '@/components/Leaderboard';
 import { api, type CurrentUser } from '@/lib/api';
 import { FriendsOverview, HackathonView, PersonSummary, ProjectInvite, TeamInvite, ToastMessage } from '@/lib/types';
 import { cleanUsernameInput, generateId, getInitials } from '@/lib/utils';
+import { Menu } from '@/components/ui/Menu';
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : 'Please try again.');
 // Lets the header refresh notifications (friend requests and invites appear there too)
@@ -417,19 +418,14 @@ export default function FriendsPage() {
                         <label htmlFor={`invite-${f.userId}`} className="sr-only">
                           Invite {f.name} to a team
                         </label>
-                        <select
+                        <Menu
                           id={`invite-${f.userId}`}
+                          label="Invite to a team"
                           value={inviteTarget[f.userId] ?? ''}
-                          onChange={(e) => setInviteTarget((t) => ({ ...t, [f.userId]: e.target.value }))}
-                          className="field py-1.5 flex-1 sm:w-48"
-                        >
-                          <option value="">Invite to a team…</option>
-                          {options.map((h) => (
-                            <option key={h.id} value={h.id}>
-                              {h.title}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(v) => setInviteTarget((t) => ({ ...t, [f.userId]: v }))}
+                          options={[{ value: '', label: 'Invite to a team…' }, ...options.map((h) => ({ value: h.id, label: h.title }))]}
+                          className="py-1.5 flex-1 sm:w-48"
+                        />
                         <button
                           disabled={!inviteTarget[f.userId] || busyId === f.userId}
                           onClick={() => inviteToTeam(f)}

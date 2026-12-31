@@ -4,6 +4,8 @@ import { GitHubRepoChoice, HackathonView, ProjectStatus } from '@/lib/types';
 import { PROJECT_STATUSES, PROJECT_STATUS_META, fromDateInput, parseTechStack, toDateInput } from '@/lib/project';
 import { GitHubRepoPicker } from './GitHubRepoPicker';
 import { Modal } from './Modal';
+import { Menu } from '@/components/ui/Menu';
+import { DateTimePicker } from '@/components/ui/DateTimePicker';
 
 interface Props {
   // Editing an existing project when given; otherwise creating one, optionally prefilled
@@ -142,28 +144,25 @@ export const ProjectFormModal: React.FC<Props> = ({ project, initial, onClose, o
               <label htmlFor="pf-status" className="field-label">
                 Status
               </label>
-              <select id="pf-status" value={status} onChange={(e) => setStatus(e.target.value as ProjectStatus)} className="field">
-                {PROJECT_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {PROJECT_STATUS_META[s].label}
-                  </option>
-                ))}
-              </select>
+              <Menu
+                id="pf-status"
+                label="Status"
+                value={status}
+                onChange={(v) => setStatus(v as ProjectStatus)}
+                options={PROJECT_STATUSES.map((s) => ({ value: s, label: PROJECT_STATUS_META[s].label }))}
+              />
             </div>
             <div>
               <label htmlFor="pf-hackathon" className="field-label">
                 Built for a hackathon (optional)
               </label>
-              <select id="pf-hackathon" value={hackathonId} onChange={(e) => setHackathonId(e.target.value)} className="field">
-                <option value="">Not linked</option>
-                {/* Keep the current link selectable while the list loads */}
-                {hackathonId && !linked && <option value={hackathonId}>{project ? 'Current hackathon' : 'Selected hackathon'}</option>}
-                {hackathons.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.title}
-                  </option>
-                ))}
-              </select>
+              <Menu
+                id="pf-hackathon"
+                label="Hackathon"
+                value={hackathonId}
+                onChange={setHackathonId}
+                options={[{ value: '', label: 'Not linked' }, ...(hackathonId && !linked ? [{ value: hackathonId, label: project ? 'Current hackathon' : 'Selected hackathon' }] : []), ...hackathons.map((h) => ({ value: h.id, label: h.title }))]}
+              />
             </div>
           </div>
           {!isEdit && joinedTeammates > 0 && (
@@ -185,13 +184,13 @@ export const ProjectFormModal: React.FC<Props> = ({ project, initial, onClose, o
               <label htmlFor="pf-start" className="field-label">
                 Start date
               </label>
-              <input id="pf-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="field" />
+              <DateTimePicker dateOnly id="pf-start" label="Start date" value={startDate} onChange={setStartDate} />
             </div>
             <div>
               <label htmlFor="pf-target" className="field-label">
                 Target date
               </label>
-              <input id="pf-target" type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} className="field" />
+              <DateTimePicker dateOnly id="pf-target" label="Target date" value={targetDate} onChange={setTargetDate} />
             </div>
           </div>
           <div>

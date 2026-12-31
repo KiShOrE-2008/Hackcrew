@@ -13,6 +13,7 @@ import {
   type HeatRef,
   type HeatTotals,
 } from '@/lib/heatmap';
+import { Menu } from '@/components/ui/Menu';
 
 const FILTERS: { id: HeatFilter; label: string }[] = [
   { id: 'all', label: 'Everything' },
@@ -297,37 +298,28 @@ export const ActivityHeatmap: React.FC<Props> = ({ hackathons, projects, activit
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {kinds.length > 2 && (
-            <label className="flex items-center gap-2 text-sm text-ink-3">
-              <span className="sr-only">Count</span>
-              <select
+            <div className="text-sm">
+              <Menu
+                id="heat-filter"
+                label="Count"
                 value={filter}
-                onChange={(e) => pickFilter(e.target.value as HeatFilter)}
-                className="field tap w-auto py-1 pr-8"
-              >
-                {kinds.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(v) => pickFilter(v as HeatFilter)}
+                options={kinds.map((f) => ({ value: f.id, label: f.label }))}
+                className="w-auto py-1"
+              />
+            </div>
           )}
           {years.length > 0 && (
-            <label className="flex items-center gap-2 text-sm text-ink-3">
-              <span className="sr-only">Show</span>
-              <select
+            <div className="text-sm">
+              <Menu
+                id="heat-range"
+                label="Show"
                 value={range.kind === 'recent' ? 'recent' : String(range.year)}
-                onChange={(e) => pickRange(e.target.value)}
-                className="field tap w-auto py-1 pr-8"
-              >
-                <option value="recent">Last 12 months</option>
-                {years.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={pickRange}
+                options={[{ value: 'recent', label: 'Last 12 months' }, ...years.map((y) => ({ value: String(y), label: String(y) }))]}
+                className="w-auto py-1"
+              />
+            </div>
           )}
         </div>
       </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import type { HackathonView } from '@/lib/types';
+import { Menu } from '@/components/ui/Menu';
 
 /** Invite everyone from one of your other hackathons in one go */
 export const CopyTeam: React.FC<{ hackathonId: string; onCopied: (h: HackathonView) => void }> = ({ hackathonId, onCopied }) => {
@@ -38,14 +39,14 @@ export const CopyTeam: React.FC<{ hackathonId: string; onCopied: (h: HackathonVi
         Reuse a team
       </label>
       <div className="flex gap-2">
-        <select id="copy-team" value={from} onChange={(e) => setFrom(e.target.value)} className="field min-w-0 flex-1">
-          <option value="">Choose a hackathon</option>
-          {others.map((h) => (
-            <option key={h.id} value={h.id}>
-              {h.title} ({h.operatives.length} people)
-            </option>
-          ))}
-        </select>
+        <Menu
+          id="copy-team"
+          label="Reuse a team"
+          value={from}
+          onChange={setFrom}
+          options={[{ value: '', label: 'Choose a hackathon' }, ...others.map((h) => ({ value: h.id, label: `${h.title} (${h.operatives.length} people)` }))]}
+          className="min-w-0 flex-1"
+        />
         <button type="button" onClick={copy} disabled={!from || busy} className="btn btn-secondary">
           {busy ? 'Inviting…' : 'Invite all'}
         </button>

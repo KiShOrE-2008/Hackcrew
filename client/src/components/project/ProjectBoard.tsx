@@ -3,6 +3,7 @@ import { Flag, GitPullRequest, Plus } from 'lucide-react';
 import { BoardColumn, ProjectTask, ProjectView } from '@/lib/types';
 import { BOARD_COLUMNS, TASK_PRIORITY_META, byBoardOrder, dueLabel, isCardOverdue } from '@/lib/project';
 import { getInitials } from '@/lib/utils';
+import { Menu } from '@/components/ui/Menu';
 
 interface Props {
   project: ProjectView;
@@ -209,37 +210,27 @@ export const ProjectBoard: React.FC<Props> = ({ project, currentUserId, now, onM
           <label className="sr-only" htmlFor="board-assignee">
             Show cards for
           </label>
-          <select id="board-assignee" value={assignee} onChange={(e) => setAssignee(e.target.value)} className="field h-9 py-0 w-auto">
-            <option value="all">Everyone</option>
-            {currentUserId && <option value="me">Only mine</option>}
-            <option value="unassigned">Unassigned</option>
-            {project.members
-              .filter((m) => m.userId !== currentUserId)
-              .map((m) => (
-                <option key={m.userId} value={m.userId}>
-                  {m.name}
-                </option>
-              ))}
-          </select>
+          <Menu
+            id="board-assignee"
+            label="Show cards for"
+            value={assignee}
+            onChange={setAssignee}
+            options={[{ value: 'all', label: 'Everyone' }, ...(currentUserId ? [{ value: 'me', label: 'Only mine' }] : []), { value: 'unassigned', label: 'Unassigned' }, ...project.members.filter((m) => m.userId !== currentUserId).map((m) => ({ value: m.userId, label: m.name, person: true }))]}
+            className="h-9 py-0 w-auto max-w-[12rem]"
+          />
           {project.milestones.length > 0 && (
             <>
               <label className="sr-only" htmlFor="board-milestone">
                 Milestone
               </label>
-              <select
+              <Menu
                 id="board-milestone"
+                label="Milestone"
                 value={milestone}
-                onChange={(e) => setMilestone(e.target.value)}
-                className="field h-9 py-0 w-auto max-w-[12rem]"
-              >
-                <option value="all">All milestones</option>
-                {project.milestones.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.title}
-                  </option>
-                ))}
-                <option value="none">No milestone</option>
-              </select>
+                onChange={setMilestone}
+                options={[{ value: 'all', label: 'All milestones' }, ...project.milestones.map((m) => ({ value: m.id, label: m.title })), { value: 'none', label: 'No milestone' }]}
+                className="h-9 py-0 w-auto max-w-[12rem]"
+              />
             </>
           )}
         </div>
