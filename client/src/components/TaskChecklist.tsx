@@ -152,8 +152,9 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
             const assignee = assigneeOf(task);
             return (
               <li key={task.id} className="group px-5 py-3">
-                <div className="flex items-center gap-3">
-                  <label className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                {/* On phones the title takes the whole first line and everything else goes under it */}
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1">
+                  <label className="flex items-center gap-3 min-w-0 basis-full sm:basis-0 sm:flex-1 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={task.completed}
@@ -173,14 +174,11 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
                         {task.title}
                       </span>
                       {task.stuck && !task.completed && <span className="block text-xs font-medium text-danger">{task.stuck.by} is stuck on this</span>}
-                      {/* On phones the due date sits under the title to leave room for it */}
-                      <span className="sm:hidden block mt-1">
-                        <DueChip task={task} now={now} />
-                      </span>
                     </span>
                   </label>
 
-                  <span className="hidden sm:inline-flex">
+                  <div className="flex flex-1 sm:flex-none flex-wrap sm:flex-nowrap items-center justify-end gap-1 sm:gap-3 pl-8 sm:pl-0">
+                  <span className="inline-flex mr-auto sm:mr-0">
                     <DueChip task={task} now={now} />
                   </span>
                   <WeightPips weight={task.weight} />
@@ -231,6 +229,7 @@ export const TaskChecklist: React.FC<TaskChecklistProps> = ({
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
+                  </div>
                 </div>
 
                 {hackathonId && commentsFor === task.id && (

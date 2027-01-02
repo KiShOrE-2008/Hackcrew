@@ -193,7 +193,7 @@ function matchStatusBar() {
   const dark = window.matchMedia('(prefers-color-scheme: dark)');
   const apply = () => {
     StatusBar.setStyle({ style: dark.matches ? Style.Dark : Style.Light }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: dark.matches ? '#11141b' : '#f5f6f3' }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: dark.matches ? '#141415' : '#fafafa' }).catch(() => {});
   };
   apply();
   dark.addEventListener('change', apply);

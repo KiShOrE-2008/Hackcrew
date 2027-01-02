@@ -14,10 +14,12 @@ test('team tools work on a hackathon page', async ({ page }) => {
   await page.goto(`/dashboard/hackathons/${h.id}`);
   await expect(page.getByRole('timer', { name: `Time left for ${h.title}` })).toBeVisible();
 
+  await page.getByRole('tab', { name: 'Build' }).click();
   const stuck = page.getByRole('button', { name: `I'm stuck: ${task.title}`, exact: true });
   await stuck.click();
   await expect(stuck).toHaveAttribute('aria-pressed', 'true');
 
+  await page.getByRole('tab', { name: 'Submit' }).click();
   await page.getByRole('button', { name: 'Start with the usual five' }).click();
   await page.getByRole('checkbox', { name: 'Innovation' }).check();
   await expect(page.getByText('1 of 5 covered')).toBeVisible();
@@ -28,6 +30,7 @@ test('team tools work on a hackathon page', async ({ page }) => {
   await page.getByRole('button', { name: 'Make a task from: Charge the demo laptop' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Added to tasks' })).toBeVisible();
   await page.getByRole('button', { name: 'Close the chat' }).click();
+  await page.getByRole('tab', { name: 'Build' }).click();
   await expect(page.getByRole('button', { name: "I'm stuck: Charge the demo laptop" })).toBeAttached();
 
   await page.reload();

@@ -108,6 +108,7 @@ test('a hackathon shows team activity, open tasks and a countdown', async ({ bro
   const context = await browser.newContext({ storageState: viewer.storageState });
   const page = await context.newPage();
   await page.goto(`/dashboard/hackathons/${running.id}`);
+  await page.getByRole('tab', { name: 'Build' }).click();
   await expect(page.getByRole('heading', { name: 'Team activity' })).toBeVisible();
   await expect(page.locator('[aria-roledescription="team activity heatmap"]')).toBeVisible();
   await expect(page.getByText(/open tasks?/).first()).toBeVisible();
@@ -235,6 +236,7 @@ test('teammates comment on a hackathon task and a project card', async ({ browse
   const context = await browser.newContext({ storageState: viewer.storageState });
   const page = await context.newPage();
   await page.goto(`/dashboard/hackathons/${running.id}`);
+  await page.getByRole('tab', { name: 'Build' }).click();
   await page.getByRole('button', { name: /^Comments on / }).first().click();
   await page.getByPlaceholder(/Add a comment/).fill('Can someone review this? https://example.com/pr');
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
@@ -350,6 +352,7 @@ test('suggested tasks come from the problem statement', async ({ browser }) => {
   const context = await browser.newContext({ storageState: viewer.storageState });
   const page = await context.newPage();
   await page.goto(`/dashboard/hackathons/${running.id}`);
+  await page.getByRole('tab', { name: 'Build' }).click();
   await expect(page.getByRole('heading', { name: 'Suggested tasks' })).toBeVisible();
   await expect(page.getByText('Requirement: Patients must be able to book a visit by voice')).toBeVisible();
   await expect(page.getByText('Pick the model or API, and check its limits and cost')).toBeVisible();
@@ -372,6 +375,7 @@ test('a project write-up draft and a team day summary are put together from the 
 
   const running = viewer.hackathons.find((h) => h.status === 'in_progress')!;
   await page.goto(`/dashboard/hackathons/${running.id}`);
+  await page.getByRole('tab', { name: 'Build' }).click();
   await expect(page.getByRole('heading', { name: 'Day summary' })).toBeVisible();
   await expect(page.locator('pre').filter({ hasText: 'Demo user:' })).toBeVisible();
   await context.close();
@@ -391,6 +395,7 @@ test('tasks can be copied from a past hackathon', async ({ browser }) => {
     await route.continue();
   });
   await page.goto(`/dashboard/hackathons/${target.id}`);
+  await page.getByRole('tab', { name: 'Build' }).click();
   await page.getByRole('tab', { name: 'From a past hackathon' }).click();
   await expect(page.getByText('Loading your hackathons…')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Copy from:/ })).toBeVisible();
@@ -707,6 +712,7 @@ test('a teammate joins with the code, and both find the hours they share', async
   for (const p of [pageB, page]) {
     await p.setViewportSize({ width: 390, height: 800 });
     await p.goto(`/dashboard/hackathons/${own.id}`);
+    await p.getByRole('tab', { name: 'Build' }).click();
     const panel = p.getByRole('region', { name: 'When are we free?' });
     await panel.getByRole('button', { name: 'Mark my hours' }).click();
     await panel.getByRole('group', { name: 'Day' }).getByRole('button').nth(1).click();
@@ -737,6 +743,7 @@ test('the submission check says which links judges cannot open', async ({ browse
   const context = await browser.newContext({ storageState: viewer.storageState });
   const page = await context.newPage();
   await page.goto(`/dashboard/hackathons/${running.id}`);
+  await page.getByRole('tab', { name: 'Submit' }).click();
   await page.getByRole('button', { name: 'Check the links' }).click();
   await expect(page.getByText("1 link judges can't open. Fix it before you submit.")).toBeVisible();
   await expect(page.getByText('There is no page at this link.')).toBeVisible();
@@ -1005,6 +1012,7 @@ test('AI suggests tasks, drafts the write-up and asks practice questions, only w
   const page = await context.newPage();
   try {
     await page.goto(`/dashboard/hackathons/${listed.hackathons.find((h) => h.status === 'in_progress')!.id}`);
+    await page.getByRole('tab', { name: 'Build' }).click();
     await page.getByRole('button', { name: 'Suggest or copy tasks' }).click();
     await expect(page.getByText('to Groq, an outside AI service')).toBeVisible();
     expect(groq.seen).toHaveLength(0);

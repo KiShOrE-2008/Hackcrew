@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, LogOut, Pencil, Timer, Trash2, Users } from 'lucide-react';
 import { HackathonView, PersonSummary, TaskView, ToastMessage, HackathonStatus } from '@/lib/types';
@@ -37,6 +37,29 @@ const MODE_LABEL: Record<string, string> = { online: 'online', offline: 'in pers
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : 'Please try again.');
 
+// The page's content, by where the team is in the event
+const STAGES = [
+  { id: 'plan', label: 'Plan' },
+  { id: 'build', label: 'Build' },
+  { id: 'submit', label: 'Submit' },
+  { id: 'after', label: 'Afterwards' },
+] as const;
+type Stage = (typeof STAGES)[number]['id'];
+
+// How long a deleted task can still be brought back
+const UNDO_MS = 6000;
+
+function stageNow(h: HackathonView): Stage {
+  // A link to a task's comments
+  if (new URLSearchParams(window.location.search).has('comments')) return 'build';
+  if (h.status === 'submitted' || h.status === 'completed') return 'after';
+  if (isOverdue(h)) return 'submit';
+  const ideas = h.ideas ?? [];
+  if (h.status === 'not_started' || (ideas.length > 0 && !ideas.some((i) => i.chosen))) return 'plan';
+  const left = h.submissionDeadline ? new Date(h.submissionDeadline).getTime() - Date.now() : Infinity;
+  return left < 24 * 60 * 60 * 1000 ? 'submit' : 'build';
+}
+
 // Lets the header refresh notifications after deadlines or tasks change
 const announceChange = () => window.dispatchEvent(new Event('hackathons-changed'));
 
@@ -59,6 +82,25 @@ export default function HackathonDetailPage() {
   const closeEdit = useCallback(() => setEditTab(null), []);
   const [countdownOpen, setCountdownOpen] = useState(false);
   const closeCountdown = useCallback(() => setCountdownOpen(false), []);
+  // Picked once when the hackathon first shows, so a change on the page never moves the person elsewhere
+  const [picked, setPicked] = useState<{ id: string; stage: Stage } | null>(null);
+  if (hackathon && picked?.id !== hackathon.id) setPicked({ id: hackathon.id, stage: stageNow(hackathon) });
+  const stage = picked?.stage ?? 'build';
+  const showStage = (next: Stage) => setPicked({ id: hackathonId, stage: next });
+
+  // Deleted tasks wait here, hidden, until the chance to undo has passed. Deleting on the server also removes
+  // their comments and files, which could not be brought back
+  const [removing, setRemoving] = useState<string[]>([]);
+  const pending = useRef<{ ids: string[]; timer: number; commit: () => void }>({ ids: [], timer: 0, commit: () => {} });
+  useEffect(() => {
+    const waiting = pending.current;
+    // Leaving the page finishes the deletion
+    return () => {
+      if (!waiting.ids.length) return;
+      window.clearTimeout(waiting.timer);
+      waiting.commit();
+    };
+  }, [hackathonId]);
   // Captured once per mount so renders stay pure
   const [now] = useState(() => Date.now());
 
@@ -170,9 +212,45 @@ export default function HackathonDetailPage() {
     );
   };
 
+  // The newest save and hackathon, for the deletion that runs a few seconds later
+  useEffect(() => {
+    pending.current.commit = () => {
+      const ids = pending.current.ids;
+      pending.current.ids = [];
+      if (!hackathon || !ids.length) return;
+      void save({ tasks: hackathon.tasks.filter((t) => !ids.includes(t.id)) }).then(() => setRemoving((r) => r.filter((id) => !ids.includes(id))));
+    };
+  });
+
   const handleDeleteTask = (taskId: string) => {
-    if (!hackathon) return;
-    save({ tasks: hackathon.tasks.filter((t) => t.id !== taskId) }, ['Task deleted', 'Progress has been recalculated.']);
+    const waiting = pending.current;
+    window.clearTimeout(waiting.timer);
+    waiting.ids = [...waiting.ids, taskId];
+    waiting.timer = window.setTimeout(() => waiting.commit(), UNDO_MS);
+    setRemoving(waiting.ids);
+    const count = waiting.ids.length;
+    setToasts((prev) => [
+      ...prev.filter((t) => t.id !== 'toast-removed'),
+      {
+        id: 'toast-removed',
+        type: 'info',
+        title: count === 1 ? 'Task deleted' : `${count} tasks deleted`,
+        message: 'You have a few seconds to undo.',
+        action: {
+          label: 'Undo',
+          run: () => {
+            window.clearTimeout(waiting.timer);
+            waiting.ids = [];
+            setRemoving([]);
+          },
+        },
+      },
+    ]);
+    const timer = waiting.timer;
+    window.setTimeout(() => {
+      // A later deletion has its own, newer message
+      if (waiting.timer === timer) setToasts((prev) => prev.filter((t) => t.id !== 'toast-removed'));
+    }, UNDO_MS);
   };
 
   const handleStatusChange = (status: HackathonStatus) => {
@@ -407,7 +485,13 @@ export default function HackathonDetailPage() {
 
         {me && !finished && (
           <div className="mt-6 empty:hidden">
-            <SetupList key={hackathon.id} hackathon={hackathon} canInvite={isOwner && canEmail} onEdit={setEditTab} />
+            <SetupList key={hackathon.id} hackathon={hackathon} canInvite={isOwner && canEmail}
+              onEdit={(tab) => {
+                // So what they add is on screen when the form closes
+                if (tab === 'problem') showStage('plan');
+                setEditTab(tab);
+              }}
+            />
           </div>
         )}
 
@@ -441,15 +525,45 @@ export default function HackathonDetailPage() {
           </div>
           <div className="md:text-right md:pl-5 md:border-l md:border-rule">
             <p className="tabular-nums font-medium">{formatDate(hackathon.submissionDeadline)}</p>
-            <p className={`text-sm ${overdue || behind ? 'text-danger font-medium' : 'text-ink-3'}`}>
-              {finished ? meta.label : behind && !overdue ? 'Tasks are behind the clock' : describeDeadline(hackathon.submissionDeadline)}
+            <p className={`text-sm ${overdue ? 'text-danger font-medium' : 'text-ink-3'}`}>
+              {finished ? meta.label : describeDeadline(hackathon.submissionDeadline)}
             </p>
+            {behind && !overdue && <p className="text-sm text-danger font-medium">Tasks are behind the clock</p>}
           </div>
         </section>
 
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] items-start">
           <div className="space-y-6 min-w-0">
             <DeadlineAlert hackathons={[hackathon]} />
+            <div role="tablist" aria-label="Stage of the hackathon" className="flex rounded-lg border border-rule-strong bg-surface p-0.5">
+              {STAGES.map((s, i) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  id={`stage-${s.id}`}
+                  aria-selected={stage === s.id}
+                  aria-controls={`panel-${s.id}`}
+                  tabIndex={stage === s.id ? 0 : -1}
+                  onClick={() => showStage(s.id)}
+                  onKeyDown={(e) => {
+                    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+                    if (!step) return;
+                    e.preventDefault();
+                    const next = STAGES[(i + step + STAGES.length) % STAGES.length].id;
+                    showStage(next);
+                    document.getElementById(`stage-${next}`)?.focus();
+                  }}
+                  className={`tap flex-1 h-9 rounded-md text-sm cursor-pointer transition-colors ${
+                    stage === s.id ? 'bg-accent-soft font-medium text-accent' : 'text-ink-2 hover:bg-sunken'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            {/* All four stay on the page, so a half-typed note survives a look at another stage */}
+            <div role="tabpanel" id="panel-plan" aria-labelledby="stage-plan" hidden={stage !== 'plan'} className="space-y-6">
             {/* Before kickoff, and while ideas are still being picked */}
             {(hackathon.status === 'not_started' || ((hackathon.ideas ?? []).length > 0 && !(hackathon.ideas ?? []).some((i) => i.chosen))) && (
               <IdeaBoard hackathon={hackathon} isOwner={isOwner} onChange={setHackathon} onToast={addToast} />
@@ -476,6 +590,9 @@ export default function HackathonDetailPage() {
               )}
             </section>
 
+            </div>
+
+            <div role="tabpanel" id="panel-build" aria-labelledby="stage-build" hidden={stage !== 'build'} className="space-y-6">
             <section aria-labelledby="tasks-heading" className="bg-surface border border-rule rounded-2xl">
               <div className="flex items-baseline justify-between gap-3 px-5 pt-5 pb-3 border-b border-rule">
                 <h2 id="tasks-heading" className="font-display text-lg font-semibold">
@@ -509,7 +626,7 @@ export default function HackathonDetailPage() {
                 hackathonId={hackathon.id}
                 deadline={hackathon.submissionDeadline}
                 openCommentsFor={new URLSearchParams(window.location.search).get('comments')}
-                tasks={hackathon.tasks}
+                tasks={hackathon.tasks.filter((t) => !removing.includes(t.id))}
                 operatives={hackathon.operatives}
                 onToggleTask={handleToggleTask}
                 onAddTask={handleAddTask}
@@ -524,12 +641,12 @@ export default function HackathonDetailPage() {
               />
             </section>
 
-            <JudgingPanel hackathon={hackathon} onChange={(judging) => setHackathon((h) => (h ? { ...h, judging } : h))} onToast={addToast} />
-
             {!finished && <FreeTimePanel hackathon={hackathon} onToast={addToast} />}
 
             <TeamActivityPanel hackathon={hackathon} />
+            </div>
 
+            <div role="tabpanel" id="panel-submit" aria-labelledby="stage-submit" hidden={stage !== 'submit'} className="space-y-6">
             <SubmissionChecklist
               key={`sub-${hackathon.version}`}
               hackathonId={hackathon.id}
@@ -537,6 +654,10 @@ export default function HackathonDetailPage() {
               onSave={(submission) => save({ submission }, ['Links saved', 'The submission checklist was updated.'])}
             />
 
+            <JudgingPanel hackathon={hackathon} onChange={(judging) => setHackathon((h) => (h ? { ...h, judging } : h))} onToast={addToast} />
+            </div>
+
+            <div role="tabpanel" id="panel-after" aria-labelledby="stage-after" hidden={stage !== 'after'} className="space-y-6">
             <ResultPanel
               key={`result-${hackathon.version}`}
               hackathonId={hackathon.id}
@@ -552,6 +673,7 @@ export default function HackathonDetailPage() {
                 onSave={(retro) => save({ retro }, ['Notes saved', 'Your team can read them on this page.'])}
               />
             )}
+            </div>
           </div>
 
           <aside className="space-y-6">

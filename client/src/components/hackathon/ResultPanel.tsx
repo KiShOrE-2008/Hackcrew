@@ -47,7 +47,7 @@ export const ResultPanel: React.FC<Props> = ({ hackathonId, userId, result, onSa
         <div className="mt-3 flex gap-3">
           <span
             className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-              result.outcome === 'winner' ? 'bg-highlight text-highlight-ink' : 'bg-sunken text-ink-3'
+              result.outcome === 'winner' ? 'bg-warn-soft text-warn' : 'bg-sunken text-ink-3'
             }`}
             aria-hidden="true"
           >

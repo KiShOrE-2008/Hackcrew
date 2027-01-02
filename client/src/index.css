@@ -2,33 +2,37 @@
 
 /*
  * Hackcrew design tokens.
- * Light: cool paper, blue-ink text, a highlighter yellow reserved for "today".
- * Dark: the same roles on a deep ink ground.
+ * Light: neutral greys, blue for links and progress, a highlighter yellow reserved for "today".
+ * Dark: the same roles on graphite.
  */
 :root {
-  --paper: #f5f6f3;
+  --paper: #fafafa;
   --surface: #ffffff;
-  --sunken: #eceee9;
-  --ink: #18213a;
-  --ink-2: #4b556c;
-  --ink-3: #7c8598;
-  --rule: #dadde2;
-  --rule-strong: #b9bec8;
+  --sunken: #f1f1f2;
+  --ink: #171717;
+  --ink-2: #525252;
+  --ink-3: #68686d;
+  --rule: #e4e4e6;
+  --rule-strong: #c2c2c6;
+  /* Main buttons are neutral; the accent is for links, progress and selection */
+  --primary: #171717;
+  --primary-hover: #38383b;
+  --primary-ink: #ffffff;
   --accent: #2b44c9;
   --accent-hover: #2236a8;
   --accent-ink: #ffffff;
   --accent-soft: #e2e6fa;
   --highlight: #ffe14d;
-  --highlight-ink: #18213a;
+  --highlight-ink: #171717;
   --danger: #c93a24;
   --danger-soft: #fae4df;
   --ok: #1b7c50;
   --ok-soft: #dcf0e5;
   --warn: #9a5c00;
   --warn-soft: #fbedd3;
-  --scrim: rgba(24, 33, 58, 0.35);
+  --scrim: rgba(0, 0, 0, 0.35);
   /* Activity heatmap: one hue, light to dark in even steps; 0 is an empty day */
-  --heat-0: #e6e8e3;
+  --heat-0: #e8e8ea;
   --heat-1: #aeb9f3;
   --heat-2: #7b8de6;
   --heat-3: #4a5fd2;
@@ -38,20 +42,23 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #11141b;
-    --surface: #191d26;
-    --sunken: #0c0f14;
-    --ink: #e7e9ef;
-    --ink-2: #a6adbd;
-    --ink-3: #6f7789;
-    --rule: #2a2f3b;
-    --rule-strong: #3d4351;
+    --paper: #141415;
+    --surface: #19191b;
+    --sunken: #0f0f10;
+    --ink: #ededed;
+    --ink-2: #a1a1a6;
+    --ink-3: #8b8b91;
+    --rule: #2a2a2d;
+    --rule-strong: #3f3f44;
+    --primary: #ededed;
+    --primary-hover: #ffffff;
+    --primary-ink: #141415;
     --accent: #8295ff;
     --accent-hover: #a0afff;
     --accent-ink: #0c0f14;
     --accent-soft: #232a4c;
     --highlight: #ffe14d;
-    --highlight-ink: #18213a;
+    --highlight-ink: #171717;
     --danger: #ff7b64;
     --danger-soft: #3a1d19;
     --ok: #4cc38a;
@@ -61,7 +68,7 @@
     --scrim: rgba(0, 0, 0, 0.55);
     /* In dark mode more activity is brighter, chosen against the dark surface. Even steps of lightness, so one
        hackathon (the usual case) stands out clearly from an empty day */
-    --heat-0: #262b36;
+    --heat-0: #29292c;
     --heat-1: #34459a;
     --heat-2: #4b62d6;
     --heat-3: #7d92f8;
@@ -79,6 +86,9 @@
   --color-ink-3: var(--ink-3);
   --color-rule: var(--rule);
   --color-rule-strong: var(--rule-strong);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-ink: var(--primary-ink);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-ink: var(--accent-ink);
@@ -193,12 +203,12 @@
   }
 
   .btn-primary {
-    background: var(--accent);
-    color: var(--accent-ink);
+    background: var(--primary);
+    color: var(--primary-ink);
   }
 
   .btn-primary:hover {
-    background: var(--accent-hover);
+    background: var(--primary-hover);
   }
 
   .btn-secondary {
@@ -486,22 +496,13 @@
   animation-play-state: running;
 }
 
-/* The highlighter stroke behind a word in the headline */
-/* Full yellow under dark text; on the dark theme a softer stroke, so the light text stays readable */
+/* The stroke under a word in the headline: grey, because yellow means "today" */
 .marker {
-  --marker: var(--highlight);
-  --marker-height: 0.42em;
-  --marker-y: 88%;
+  --marker: var(--rule-strong);
+  --marker-height: 0.09em;
+  --marker-y: 96%;
   background: linear-gradient(var(--marker), var(--marker)) no-repeat 0 var(--marker-y) / 0% var(--marker-height);
   animation: marker-draw 0.9s 0.5s cubic-bezier(0.65, 0, 0.35, 1) forwards;
-}
-
-/* On dark paper a faded wash turns muddy, so draw a thin full-strength stroke under the words instead */
-@media (prefers-color-scheme: dark) {
-  .marker {
-    --marker-height: 0.09em;
-    --marker-y: 96%;
-  }
 }
 
 @keyframes marker-draw {

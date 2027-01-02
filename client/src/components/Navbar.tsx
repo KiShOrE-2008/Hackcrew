@@ -278,10 +278,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onAddHackathon, searchQuery, onS
         </nav>
 
         {user?.isDemo && (
-          <div className="bg-highlight text-highlight-ink border-t border-rule">
+          <div className="bg-sunken text-ink-2 border-t border-rule">
             <div className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
               <p>
-                <span className="font-semibold">You are using a demo account.</span> Feel free to change anything;
+                <span className="font-semibold text-ink">You are using a demo account.</span> Feel free to change anything;
                 it is deleted after 24 hours.
               </p>
               <button onClick={handleLeaveDemo} className="tap-area font-semibold underline underline-offset-2 cursor-pointer">

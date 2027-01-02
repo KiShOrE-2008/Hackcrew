@@ -682,6 +682,7 @@ export interface ToastMessage {
   type: 'success' | 'alert' | 'info' | 'warning';
   title: string;
   message: string;
+  action?: { label: string; run: () => void };
 }
 
 /** The Discord channel a hackathon's updates go to, and why the last one was refused */

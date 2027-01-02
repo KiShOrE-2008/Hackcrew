@@ -37,6 +37,17 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
               <p className="font-medium text-ink">{toast.title}</p>
               <p className="text-ink-2 mt-0.5">{toast.message}</p>
             </div>
+            {toast.action && (
+              <button
+                onClick={() => {
+                  toast.action?.run();
+                  onRemoveToast(toast.id);
+                }}
+                className="tap shrink-0 self-center rounded px-2 font-medium text-sm text-accent hover:underline cursor-pointer"
+              >
+                {toast.action.label}
+              </button>
+            )}
             <button
               onClick={() => onRemoveToast(toast.id)}
               className="text-ink-3 hover:text-ink p-0.5 rounded cursor-pointer shrink-0"

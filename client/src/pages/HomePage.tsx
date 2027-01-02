@@ -253,7 +253,7 @@ const HeatScene: React.FC = () => (
           <p className="text-xs text-ink-3">hack-crew.vercel.app/u/alex-vance</p>
         </div>
       </div>
-      <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-highlight px-2.5 py-1 text-xs font-semibold text-highlight-ink">
+      <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-warn-soft px-2.5 py-1 text-xs font-semibold text-warn">
         <Trophy className="w-3.5 h-3.5" /> 2nd place
       </span>
     </div>

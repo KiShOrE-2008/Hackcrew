@@ -29,7 +29,7 @@ export const ProfileHackathonList: React.FC<Props> = ({ hackathons, onToggleHidd
         <li key={h.id} className={`py-4 flex gap-4 ${h.hidden ? 'opacity-60' : ''}`}>
           <span
             className={`mt-0.5 w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-              won ? 'bg-highlight text-highlight-ink' : 'bg-sunken text-ink-3'
+              won ? 'bg-warn-soft text-warn' : 'bg-sunken text-ink-3'
             }`}
             aria-hidden="true"
           >
@@ -59,7 +59,7 @@ export const ProfileHackathonList: React.FC<Props> = ({ hackathons, onToggleHidd
               )}
               {hasResult && (
                 <span
-                  className={`px-2 py-0.5 rounded-md font-medium ${won ? 'bg-highlight text-highlight-ink' : 'bg-sunken text-ink-2'}`}
+                  className={`px-2 py-0.5 rounded-md font-medium ${won ? 'bg-warn-soft text-warn' : 'bg-sunken text-ink-2'}`}
                 >
                   {OUTCOME_LABEL[h.result.outcome]}
                 </span>
